@@ -239,7 +239,7 @@ export default function App() {
                 ))}
               </div>
             ) : null}
-            {pageState.status !== 'New' ? (
+            {pageState.isStored ? (
               confirmingRemoval ? (
                 <div className="stack">
                   <p className="message" data-tone="error">

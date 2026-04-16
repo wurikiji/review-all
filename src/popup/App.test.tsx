@@ -274,6 +274,57 @@ describe('popup app', () => {
     });
   });
 
+  it('keeps same-page suggestions available after saving metadata and submitting a review', async () => {
+    const keptCard = createSavedPopupCard({
+      url: 'https://example.com/problems/two-sum/',
+      title: 'Two Sum',
+    });
+    installChrome({
+      tabs: [
+        {
+          id: 1,
+          url: 'https://example.com/problems/two-sum/submissions/',
+          title: 'Two Sum Attempt',
+        },
+      ],
+      storageEntries: {
+        [storageKeyFor(keptCard.url)]: keptCard,
+      },
+    });
+    const user = userEvent.setup();
+
+    render(<App />);
+
+    expect(await screen.findByText('Possible same page')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Note'), 'Needs another pass');
+    await user.click(screen.getByRole('button', { name: 'Save metadata' }));
+    expect(await screen.findByText('Possible same page')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+
+    expect(await screen.findByText('Possible same page')).toBeInTheDocument();
+  });
+
+  it('shows remove controls for metadata-only saved cards', async () => {
+    const { store } = installChrome();
+    const user = userEvent.setup();
+
+    render(<App />);
+
+    await screen.findByText(ACTIVE_TAB.title);
+    await user.type(screen.getByLabelText('Note'), 'Keep an eye on edge cases');
+    await user.click(screen.getByRole('button', { name: 'Save metadata' }));
+
+    expect(await screen.findByRole('button', { name: 'Remove from queue' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Remove from queue' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm remove' }));
+
+    await waitFor(() => {
+      expect(store.has(storageKeyFor(ACTIVE_TAB.url))).toBe(false);
+    });
+    expect(screen.getByTestId('popup-status-chip')).toHaveTextContent('New');
+  });
+
   it('keeps the review list button available while a review submission is in flight', async () => {
     const saveReview = createDeferred<void>();
     const { openOptionsPage } = installChrome({

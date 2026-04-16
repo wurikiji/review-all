@@ -10,6 +10,7 @@ export interface ActivePageState {
   normalizedUrl: string;
   title: string;
   status: string;
+  isStored: boolean;
   lastReviewedAt: string | null;
   dueAt: string | null;
   note: string;
@@ -22,9 +23,10 @@ const cardStore = createCardStore();
 export async function loadActivePageState(): Promise<ActivePageState> {
   const activePage = await getActivePage();
   const card = await cardStore.getCard(activePage.normalizedUrl);
-  const samePageCandidates = isLeetCodeProblemUrl(activePage.url)
-    ? []
-    : await cardStore.findSamePageCandidates(activePage.normalizedUrl);
+  const samePageCandidates = await getSamePageCandidates(
+    activePage,
+    activePage.normalizedUrl,
+  );
 
   return toActivePageState(activePage, card, undefined, samePageCandidates);
 }
@@ -48,6 +50,7 @@ export async function submitReview(
     { ...activePage, normalizedUrl: selectedUrl },
     result.card,
     reviewedAt,
+    await getSamePageCandidates(activePage, selectedUrl),
   );
 }
 
@@ -72,6 +75,8 @@ export async function saveActivePageMetadata(
   return toActivePageState(
     { ...activePage, normalizedUrl: selectedUrl },
     updatedCard,
+    undefined,
+    await getSamePageCandidates(activePage, selectedUrl),
   );
 }
 
@@ -133,12 +138,26 @@ function toActivePageState(
       card?.dueAt == null
         ? 'New'
         : formatDueStatus(new Date(card.dueAt).getTime(), now.getTime()),
+    isStored: card !== null,
     lastReviewedAt: card?.lastReviewedAt ?? null,
     dueAt: card?.dueAt ?? null,
     note: card?.note ?? '',
     tags: card?.tags ?? [],
     samePageCandidates,
   };
+}
+
+async function getSamePageCandidates(
+  activePage: { url: string; normalizedUrl: string },
+  selectedUrl: string,
+): Promise<ReviewCard[]> {
+  if (isLeetCodeProblemUrl(activePage.url)) {
+    return [];
+  }
+
+  const candidates = await cardStore.findSamePageCandidates(activePage.normalizedUrl);
+
+  return candidates.filter((candidate) => candidate.url !== selectedUrl);
 }
 
 function isLeetCodeProblemUrl(rawUrl: string): boolean {
