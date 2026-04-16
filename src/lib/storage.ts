@@ -18,10 +18,16 @@ export function createCardStore() {
     },
 
     async saveCard(card: ReviewCard): Promise<void> {
-      const allCards = await getAllCards();
       const normalizedUrl = normalizeProblemUrl(card.url);
-      allCards[normalizedUrl] = { ...card, url: normalizedUrl };
-      await chrome.storage.local.set({ [STORAGE_KEY]: allCards });
+      const initialCards = await getAllCards();
+      const latestCards = await getAllCards();
+      await chrome.storage.local.set({
+        [STORAGE_KEY]: {
+          ...initialCards,
+          ...latestCards,
+          [normalizedUrl]: { ...card, url: normalizedUrl },
+        },
+      });
     },
 
     async getDueCards(now = new Date()): Promise<ReviewCard[]> {
