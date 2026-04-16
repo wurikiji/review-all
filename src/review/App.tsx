@@ -52,14 +52,30 @@ export default function App() {
   }, []);
 
   return (
-    <main className="shell">
-      <h1>Review Queue</h1>
-      {loading ? <p>Loading...</p> : null}
-      {error ? <p role="alert">{error}</p> : null}
+    <main className="shell stack review-layout">
+      <header className="dashboard-header" data-testid="review-header">
+        <div>
+          <p className="eyebrow">FSRS Review</p>
+          <h1 className="page-title">Review Queue</h1>
+        </div>
+      </header>
+
+      {loading ? <p className="message">Loading...</p> : null}
+      {error ? <p className="message" data-tone="error" role="alert">{error}</p> : null}
+      <QueueSection
+        title="Due"
+        testId="due-card"
+        cards={dueCards}
+        isReady={!loading && !error}
+      />
+      <QueueSection
+        title="Upcoming"
+        testId="upcoming-card"
+        cards={upcomingCards}
+        isReady={!loading && !error}
+      />
       {!loading && !error ? (
         <>
-          <QueueSection title="Due" cards={dueCards} />
-          <QueueSection title="Upcoming" cards={upcomingCards} />
           <RecentHistorySection entries={historyEntries} />
         </>
       ) : null}
@@ -69,27 +85,44 @@ export default function App() {
 
 function QueueSection({
   title,
+  testId,
   cards,
+  isReady,
 }: {
   title: string;
+  testId: string;
   cards: ReviewCard[];
+  isReady: boolean;
 }) {
   return (
-    <section aria-labelledby={`${title.toLowerCase()}-heading`}>
-      <h2 id={`${title.toLowerCase()}-heading`}>{title}</h2>
-      {cards.length === 0 ? (
-        <p>No cards.</p>
+    <section
+      className="surface-card stack"
+      data-testid={testId}
+      aria-labelledby={`${title.toLowerCase()}-heading`}
+    >
+      <h2 id={`${title.toLowerCase()}-heading`} className="section-title">
+        {title}
+      </h2>
+      {!isReady ? null : cards.length === 0 ? (
+        <p className="message">No cards.</p>
       ) : (
-        <ul>
+        <ul className="queue-list">
           {cards.map((card) => (
-            <li key={card.url}>
-              <a href={card.url} target="_blank" rel="noreferrer">
+            <li key={card.url} className="queue-row">
+              <a
+                className="queue-link"
+                href={card.url}
+                target="_blank"
+                rel="noreferrer"
+              >
                 {card.title}
               </a>
               {card.dueAt ? (
                 <>
                   {' '}
-                  <span>{formatDueStatus(new Date(card.dueAt).getTime())}</span>
+                  <span className="queue-meta">
+                    {formatDueStatus(new Date(card.dueAt).getTime())}
+                  </span>
                 </>
               ) : null}
             </li>
@@ -106,12 +139,14 @@ function RecentHistorySection({
   entries: ReviewHistoryEntry[];
 }) {
   return (
-    <section aria-labelledby="recent-history-heading">
-      <h2 id="recent-history-heading">Recent History</h2>
+    <section className="surface-card stack" aria-labelledby="recent-history-heading">
+      <h2 id="recent-history-heading" className="section-title">
+        Recent History
+      </h2>
       {entries.length === 0 ? (
-        <p>No review history.</p>
+        <p className="message">No review history.</p>
       ) : (
-        <table>
+        <table className="history-table">
           <thead>
             <tr>
               <th scope="col">Problem</th>
@@ -123,7 +158,7 @@ function RecentHistorySection({
             {entries.map((entry) => (
               <tr key={`${entry.url}:${entry.reviewedAt}`}>
                 <td>
-                  <a href={entry.url} target="_blank" rel="noreferrer">
+                  <a className="queue-link" href={entry.url} target="_blank" rel="noreferrer">
                     {entry.title}
                   </a>
                 </td>

@@ -70,6 +70,9 @@ describe('popup app', () => {
 
     render(<App />);
 
+    expect(await screen.findByTestId('popup-header')).toBeInTheDocument();
+    expect(screen.getByTestId('popup-summary-card')).toBeInTheDocument();
+    expect(screen.getByTestId('popup-actions-card')).toBeInTheDocument();
     expect(await screen.findByText(ACTIVE_TAB.title)).toBeInTheDocument();
     expect(screen.getByText('New')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Again' })).toBeEnabled();

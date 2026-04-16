@@ -62,6 +62,9 @@ describe('review page', () => {
 
     render(<App />);
 
+    expect(await screen.findByTestId('review-header')).toBeInTheDocument();
+    expect(screen.getByTestId('due-card')).toBeInTheDocument();
+    expect(screen.getByTestId('upcoming-card')).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Due' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Again' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Hard' })).not.toBeInTheDocument();

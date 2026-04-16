@@ -64,38 +64,91 @@ export default function App() {
   }
 
   return (
-    <main className="shell">
-      <h1>LC FSRS</h1>
-      {loading ? <p>Loading...</p> : null}
-      {error ? <p role="alert">{error}</p> : null}
-      {pageState ? (
-        <>
-          <h2>{pageState.title}</h2>
-          <p>{pageState.status}</p>
-          {pageState.lastReviewedAt ? (
-            <p>Last reviewed: {pageState.lastReviewedAt}</p>
-          ) : null}
-          <div>
-            {GRADES.map((grade) => (
-              <button
-                key={grade}
-                type="button"
-                disabled={loading}
-                onClick={() => void handleReview(grade)}
-              >
-                {grade}
-              </button>
-            ))}
-          </div>
-        </>
-      ) : null}
-      <p>
-        <button type="button" disabled={loading} onClick={() => void handleOpenReviewList()}>
+    <main className="shell stack">
+      <header className="dashboard-header" data-testid="popup-header">
+        <div>
+          <p className="eyebrow">FSRS Review</p>
+          <h1 className="page-title">LC FSRS</h1>
+        </div>
+        <button
+          className="ghost-button"
+          type="button"
+          disabled={loading}
+          onClick={() => void handleOpenReviewList()}
+        >
           Open Review List
         </button>
-      </p>
+      </header>
+
+      <section
+        className="surface-card stack"
+        data-testid="popup-summary-card"
+        aria-label="Current page summary"
+      >
+        <p className="section-title">Current Page</p>
+        {loading ? <p className="message">Loading...</p> : null}
+        {error ? (
+          <p className="message" data-tone="error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {pageState ? (
+          <>
+            <h2 className="card-title">{pageState.title}</h2>
+            <p>
+              <span
+                className="status-chip"
+                data-status-tone={getStatusTone(pageState.status)}
+              >
+                {pageState.status}
+              </span>
+            </p>
+            {pageState.lastReviewedAt ? (
+              <div className="meta-list">
+                <div className="meta-row">
+                  <span className="meta-label">Last reviewed:</span>
+                  <span>{pageState.lastReviewedAt}</span>
+                </div>
+              </div>
+            ) : null}
+          </>
+        ) : null}
+      </section>
+
+      <section
+        className="surface-card stack"
+        data-testid="popup-actions-card"
+        aria-label="Review actions"
+      >
+        <p className="section-title">Grade Recall</p>
+        <div className="grade-grid">
+          {GRADES.map((grade) => (
+            <button
+              key={grade}
+              className="grade-button"
+              type="button"
+              disabled={loading || pageState === null}
+              onClick={() => void handleReview(grade)}
+            >
+              {grade}
+            </button>
+          ))}
+        </div>
+      </section>
     </main>
   );
+}
+
+function getStatusTone(status: string): 'due' | 'new' | 'upcoming' {
+  if (status === 'New') {
+    return 'new';
+  }
+
+  if (status === 'Due now') {
+    return 'due';
+  }
+
+  return 'upcoming';
 }
 
 function getErrorMessage(cause: unknown): string {
