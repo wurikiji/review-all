@@ -51,8 +51,12 @@ export default function App() {
       <h1>Review Queue</h1>
       {loading ? <p>Loading...</p> : null}
       {error ? <p role="alert">{error}</p> : null}
-      <QueueSection title="Due" cards={dueCards} />
-      <QueueSection title="Upcoming" cards={upcomingCards} />
+      {!loading && !error ? (
+        <>
+          <QueueSection title="Due" cards={dueCards} />
+          <QueueSection title="Upcoming" cards={upcomingCards} />
+        </>
+      ) : null}
     </main>
   );
 }
@@ -73,7 +77,9 @@ function QueueSection({
         <ul>
           {cards.map((card) => (
             <li key={card.url}>
-              <a href={card.url}>{card.title}</a>
+              <a href={card.url} target="_blank" rel="noreferrer">
+                {card.title}
+              </a>
               {card.dueAt ? (
                 <>
                   {' '}
