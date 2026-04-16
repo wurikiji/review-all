@@ -100,6 +100,27 @@ describe('card store', () => {
     expect(card?.url).toBe('https://leetcode.com/problems/two-sum/');
   });
 
+  it('deletes a legacy LeetCode subpage card when deleting by the canonical URL', async () => {
+    const storedCard = createEmptyCard(
+      'https://leetcode.com/problems/two-sum/submissions/',
+      'Two Sum',
+    );
+    const store = installChromeStorage({
+      'reviewCard:https://leetcode.com/problems/two-sum/submissions/':
+        storedCard,
+    });
+
+    const { createCardStore } = await import('./storage');
+    const cardStore = createCardStore();
+
+    await cardStore.deleteCard('https://leetcode.com/problems/two-sum/');
+
+    expect(store.has('reviewCard:https://leetcode.com/problems/two-sum/submissions/')).toBe(false);
+    await expect(
+      cardStore.getCard('https://leetcode.com/problems/two-sum/'),
+    ).resolves.toBeNull();
+  });
+
   it('returns same-prefix candidates for non-LeetCode pages only from the same origin', async () => {
     const baseCard = createEmptyCard('https://example.com/problems/two-sum/', 'Two Sum');
     const subpageCard = createEmptyCard(

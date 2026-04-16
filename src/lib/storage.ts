@@ -57,7 +57,21 @@ export function createCardStore() {
 
     async deleteCard(url: string): Promise<void> {
       const normalizedUrl = normalizeProblemUrl(url);
-      await chrome.storage.local.remove(storageKeyFor(normalizedUrl));
+      const result = await chrome.storage.local.get(null);
+      const keysToRemove = Object.entries(result)
+        .filter(
+          ([key, value]) =>
+            key.startsWith(STORAGE_PREFIX) &&
+            isReviewCard(value) &&
+            normalizeProblemUrl(value.url) === normalizedUrl,
+        )
+        .map(([key]) => key);
+
+      if (!keysToRemove.length) {
+        keysToRemove.push(storageKeyFor(normalizedUrl));
+      }
+
+      await chrome.storage.local.remove(keysToRemove);
     },
 
     async getDueCards(now = new Date()): Promise<ReviewCard[]> {
