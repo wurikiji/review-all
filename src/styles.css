@@ -190,11 +190,23 @@ select {
 }
 
 .grade-button {
-  min-height: 48px;
+  display: grid;
+  gap: 4px;
+  min-height: 72px;
   padding: 10px 12px;
   font-size: 14px;
   font-weight: 700;
   text-align: left;
+}
+
+.grade-label {
+  font-size: 15px;
+}
+
+.grade-caption {
+  font-size: 12px;
+  font-weight: 500;
+  color: #587085;
 }
 
 .queue-list {

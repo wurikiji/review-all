@@ -3,7 +3,12 @@ import type { FsrsGrade } from '../lib/types';
 import type { ActivePageState } from './popup-state';
 import { loadActivePageState, submitReview } from './popup-state';
 
-const GRADES: FsrsGrade[] = ['Again', 'Hard', 'Good', 'Easy'];
+const GRADES: Array<{ grade: FsrsGrade; caption: string }> = [
+  { grade: 'Again', caption: 'Needs full reset' },
+  { grade: 'Hard', caption: 'Still unstable' },
+  { grade: 'Good', caption: 'On track' },
+  { grade: 'Easy', caption: 'Strong recall' },
+];
 
 export default function App() {
   const [pageState, setPageState] = useState<ActivePageState | null>(null);
@@ -26,6 +31,7 @@ export default function App() {
       } catch (cause) {
         if (!cancelled) {
           setError(getErrorMessage(cause));
+          setPageState(null);
         }
       } finally {
         if (!cancelled) {
@@ -81,12 +87,12 @@ export default function App() {
       </header>
 
       <section
-        className="surface-card stack"
+        className="surface-card"
         data-testid="popup-summary-card"
         aria-label="Current page summary"
       >
         <p className="section-title">Current Page</p>
-        {loading ? <p className="message">Loading...</p> : null}
+        {loading ? <p className="message">Loading current page...</p> : null}
         {error ? (
           <p className="message" data-tone="error" role="alert">
             {error}
@@ -94,43 +100,48 @@ export default function App() {
         ) : null}
         {pageState ? (
           <>
-            <h2 className="card-title">{pageState.title}</h2>
-            <p>
-              <span
-                className="status-chip"
-                data-status-tone={getStatusTone(pageState.status)}
-              >
-                {pageState.status}
-              </span>
-            </p>
-            {pageState.lastReviewedAt ? (
-              <div className="meta-list">
+            <h2 className="page-title">{pageState.title}</h2>
+            <span
+              className="status-chip"
+              data-status-tone={getStatusTone(pageState.status)}
+              data-testid="popup-status-chip"
+            >
+              {pageState.status}
+            </span>
+            <div className="meta-list">
+              <div className="meta-row">
+                <span className="meta-label">URL</span>
+                <span>{pageState.normalizedUrl}</span>
+              </div>
+              {pageState.lastReviewedAt ? (
                 <div className="meta-row">
                   <span className="meta-label">Last reviewed:</span>
                   <span>{pageState.lastReviewedAt}</span>
                 </div>
-              </div>
-            ) : null}
+              ) : null}
+            </div>
           </>
         ) : null}
       </section>
 
       <section
-        className="surface-card stack"
+        className="surface-card"
         data-testid="popup-actions-card"
         aria-label="Review actions"
       >
         <p className="section-title">Grade Recall</p>
         <div className="grade-grid">
-          {GRADES.map((grade) => (
+          {GRADES.map(({ grade, caption }) => (
             <button
               key={grade}
+              aria-label={grade}
               className="grade-button"
               type="button"
               disabled={loading || pageState === null}
               onClick={() => void handleReview(grade)}
             >
-              {grade}
+              <span className="grade-label">{grade}</span>
+              <span className="grade-caption">{caption}</span>
             </button>
           ))}
         </div>

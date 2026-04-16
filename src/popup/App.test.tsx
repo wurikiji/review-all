@@ -78,11 +78,18 @@ describe('popup app', () => {
 
     render(<App />);
 
-    expect(await screen.findByTestId('popup-header')).toBeInTheDocument();
-    expect(screen.getByTestId('popup-summary-card')).toBeInTheDocument();
-    expect(screen.getByTestId('popup-actions-card')).toBeInTheDocument();
-    expect(await screen.findByText(ACTIVE_TAB.title)).toBeInTheDocument();
-    expect(screen.getByText('New')).toBeInTheDocument();
+    expect(await screen.findByTestId('popup-header')).toHaveClass(
+      'dashboard-header',
+    );
+    expect(screen.getByTestId('popup-summary-card')).toHaveClass('surface-card');
+    expect(screen.getByTestId('popup-summary-card')).toHaveTextContent(
+      ACTIVE_TAB.title,
+    );
+    expect(screen.getByTestId('popup-status-chip')).toHaveTextContent('New');
+    expect(screen.getByTestId('popup-actions-card')).toHaveClass('surface-card');
+    expect(
+      screen.getByRole('button', { name: 'Open Review List' }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Again' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Hard' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Good' })).toBeEnabled();
@@ -95,7 +102,7 @@ describe('popup app', () => {
 
     render(<App />);
 
-    await screen.findByText('New');
+    await screen.findByTestId('popup-status-chip');
     await user.click(screen.getByRole('button', { name: 'Good' }));
 
     await screen.findByText(/^Due (in|now)/);
@@ -135,6 +142,12 @@ describe('popup app', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Unsupported URL protocol',
     );
+    expect(await screen.findByTestId('popup-header')).toHaveClass(
+      'dashboard-header',
+    );
+    expect(
+      screen.getByRole('button', { name: 'Open Review List' }),
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Open Review List' }));
 
