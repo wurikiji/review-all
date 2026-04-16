@@ -87,13 +87,13 @@ export default function App() {
               </button>
             ))}
           </div>
-          <p>
-            <button type="button" disabled={loading} onClick={() => void handleOpenReviewList()}>
-              Open Review List
-            </button>
-          </p>
         </>
       ) : null}
+      <p>
+        <button type="button" disabled={loading} onClick={() => void handleOpenReviewList()}>
+          Open Review List
+        </button>
+      </p>
     </main>
   );
 }

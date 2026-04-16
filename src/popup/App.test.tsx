@@ -112,4 +112,21 @@ describe('popup app', () => {
 
     expect(openOptionsPage).toHaveBeenCalledTimes(1);
   });
+
+  it('still shows the review list button when the active page cannot be reviewed', async () => {
+    const { openOptionsPage } = installChrome({
+      tabs: [{ id: 1, url: 'chrome://extensions', title: 'Extensions' }],
+    });
+    const user = userEvent.setup();
+
+    render(<App />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Unsupported URL protocol',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Open Review List' }));
+
+    expect(openOptionsPage).toHaveBeenCalledTimes(1);
+  });
 });
