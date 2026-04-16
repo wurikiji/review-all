@@ -42,6 +42,11 @@ export function createCardStore() {
       });
     },
 
+    async deleteCard(url: string): Promise<void> {
+      const normalizedUrl = normalizeProblemUrl(url);
+      await chrome.storage.local.remove(storageKeyFor(normalizedUrl));
+    },
+
     async getDueCards(now = new Date()): Promise<ReviewCard[]> {
       const allCards = await getAllCards();
       return Object.values(allCards)

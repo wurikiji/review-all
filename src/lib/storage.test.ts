@@ -30,6 +30,13 @@ function installChromeStorage(initialEntries: Record<string, unknown> = {}) {
             store.set(key, entry);
           }
         },
+        async remove(keys: string | string[]) {
+          const allKeys = Array.isArray(keys) ? keys : [keys];
+
+          for (const key of allKeys) {
+            store.delete(key);
+          }
+        },
       },
     },
   } as typeof chrome);
@@ -157,5 +164,49 @@ describe('card store', () => {
       upcomingMiddle.url,
       upcomingLater.url,
     ]);
+  });
+
+  it('deletes a saved card by normalized URL', async () => {
+    const savedCard = createEmptyCard(
+      'https://example.com/problem/1?utm_source=test#editorial',
+      'Two Sum',
+    );
+    const store = installChromeStorage({
+      [storageKeyFor(savedCard.url)]: savedCard,
+    });
+
+    const { createCardStore } = await import('./storage');
+    const cardStore = createCardStore();
+
+    await cardStore.deleteCard(
+      'https://example.com/problem/1?utm_medium=email#solutions',
+    );
+
+    expect(store.has(storageKeyFor(savedCard.url))).toBe(false);
+    await expect(cardStore.getCard(savedCard.url)).resolves.toBeNull();
+  });
+
+  it('removes deleted cards from due and upcoming queries', async () => {
+    const dueCard = createEmptyCard('https://example.com/problem/1', 'One');
+    dueCard.dueAt = '2026-04-16T09:00:00.000Z';
+    const upcomingCard = createEmptyCard('https://example.com/problem/2', 'Two');
+    upcomingCard.dueAt = '2026-04-16T14:00:00.000Z';
+
+    installChromeStorage({
+      [storageKeyFor(dueCard.url)]: dueCard,
+      [storageKeyFor(upcomingCard.url)]: upcomingCard,
+    });
+
+    const { createCardStore } = await import('./storage');
+    const cardStore = createCardStore();
+
+    await cardStore.deleteCard(dueCard.url);
+
+    await expect(
+      cardStore.getDueCards(new Date('2026-04-16T12:00:00.000Z')),
+    ).resolves.toEqual([]);
+    await expect(
+      cardStore.getUpcomingCards(new Date('2026-04-16T12:00:00.000Z')),
+    ).resolves.toEqual([upcomingCard]);
   });
 });
