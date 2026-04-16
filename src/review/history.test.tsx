@@ -85,25 +85,31 @@ describe('review history', () => {
       [{ reviewedAt: '2026-04-15T10:00:00.000Z', grade: 'Easy' }],
     );
     upcomingCard.dueAt = '2999-04-18T00:00:00.000Z';
+    let resolveGet: ((value: Record<string, unknown>) => void) | undefined;
 
     const get = vi.fn(async (keys: string | string[] | null) => {
       expect(keys).toBeNull();
-      return {
-        [storageKeyFor(dueCard.url)]: dueCard,
-        [storageKeyFor(upcomingCard.url)]: upcomingCard,
-      };
+      return new Promise<Record<string, unknown>>((resolve) => {
+        resolveGet = resolve;
+      });
     });
 
     installChromeStorage({}, { get });
 
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: 'Due' })).toBeInTheDocument();
+    resolveGet?.({
+      [storageKeyFor(dueCard.url)]: dueCard,
+      [storageKeyFor(upcomingCard.url)]: upcomingCard,
+    });
+    const historyCard = await screen.findByTestId('history-card');
+
+    expect(screen.getByRole('heading', { name: 'Due' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Upcoming' })).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { name: 'Recent History' }),
+      within(historyCard).getByRole('heading', { name: 'Recent History' }),
     ).toBeInTheDocument();
-    expect(screen.getByTestId('history-card')).toBeInTheDocument();
+    expect(historyCard).toBeInTheDocument();
     expect(get).toHaveBeenCalledTimes(1);
   });
 
@@ -133,10 +139,10 @@ describe('review history', () => {
 
     render(<App />);
 
-    const historyHeading = await screen.findByRole('heading', {
+    const historySection = await screen.findByTestId('history-card');
+    const historyHeading = within(historySection).getByRole('heading', {
       name: 'Recent History',
     });
-    const historySection = screen.getByTestId('history-card');
 
     expect(historySection).not.toBeNull();
     expect(

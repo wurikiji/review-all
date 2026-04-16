@@ -55,18 +55,27 @@ describe('review page', () => {
       'Two Sum',
     );
     dueCard.dueAt = '2026-04-16T00:00:00.000Z';
+    let resolveGet: ((value: Record<string, unknown>) => void) | undefined;
 
-    installChromeStorage({
-      [storageKeyFor(dueCard.url)]: dueCard,
+    installChromeStorage({}, {
+      get: async () =>
+        new Promise((resolve) => {
+          resolveGet = resolve;
+        }),
     });
 
     render(<App />);
 
     expect(await screen.findByTestId('review-header')).toBeInTheDocument();
+    resolveGet?.({
+      [storageKeyFor(dueCard.url)]: dueCard,
+    });
+    const historyCard = await screen.findByTestId('history-card');
+
     expect(screen.getByTestId('due-card')).toBeInTheDocument();
     expect(screen.getByTestId('upcoming-card')).toBeInTheDocument();
-    expect(screen.getByTestId('history-card')).toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: 'Due' })).toBeInTheDocument();
+    expect(historyCard).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Due' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Again' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Hard' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Good' })).not.toBeInTheDocument();
