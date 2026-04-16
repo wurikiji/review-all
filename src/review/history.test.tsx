@@ -103,6 +103,7 @@ describe('review history', () => {
     expect(
       screen.getByRole('heading', { name: 'Recent History' }),
     ).toBeInTheDocument();
+    expect(screen.getByTestId('history-card')).toBeInTheDocument();
     expect(get).toHaveBeenCalledTimes(1);
   });
 
@@ -135,11 +136,21 @@ describe('review history', () => {
     const historyHeading = await screen.findByRole('heading', {
       name: 'Recent History',
     });
-    const historySection = historyHeading.closest('section');
+    const historySection = screen.getByTestId('history-card');
 
     expect(historySection).not.toBeNull();
+    expect(
+      within(historySection).getByRole('columnheader', { name: 'Problem' }),
+    ).toBeInTheDocument();
+    expect(
+      within(historySection).getByRole('columnheader', { name: 'Grade' }),
+    ).toBeInTheDocument();
+    expect(
+      within(historySection).getByRole('columnheader', { name: 'Reviewed' }),
+    ).toBeInTheDocument();
+    expect(historyHeading.closest('section')).toBe(historySection);
 
-    const rows = within(historySection as HTMLElement).getAllByRole('row');
+    const rows = within(historySection).getAllByRole('row');
     expect(rows).toHaveLength(21);
 
     expect(

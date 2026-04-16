@@ -65,6 +65,7 @@ describe('review page', () => {
     expect(await screen.findByTestId('review-header')).toBeInTheDocument();
     expect(screen.getByTestId('due-card')).toBeInTheDocument();
     expect(screen.getByTestId('upcoming-card')).toBeInTheDocument();
+    expect(screen.getByTestId('history-card')).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Due' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Again' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Hard' })).not.toBeInTheDocument();
@@ -110,6 +111,46 @@ describe('review page', () => {
     ).toHaveAttribute('href', normalizeProblemUrl(upcomingCard.url));
     expect(
       within(upcomingSection as HTMLElement).queryByRole('link', { name: 'Two Sum' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('renders navigation-only queue rows inside the dashboard cards', async () => {
+    const dueCard = createEmptyCard(
+      'https://leetcode.com/problems/two-sum/',
+      'Two Sum',
+    );
+    dueCard.dueAt = '2026-04-16T00:00:00.000Z';
+
+    const upcomingCard = createEmptyCard(
+      'https://leetcode.com/problems/3sum/',
+      '3Sum',
+    );
+    upcomingCard.dueAt = '2999-04-18T00:00:00.000Z';
+
+    installChromeStorage({
+      [storageKeyFor(dueCard.url)]: dueCard,
+      [storageKeyFor(upcomingCard.url)]: upcomingCard,
+    });
+
+    render(<App />);
+
+    const dueCardSection = await screen.findByTestId('due-card');
+    const upcomingCardSection = screen.getByTestId('upcoming-card');
+
+    expect(within(dueCardSection).getAllByRole('listitem')).toHaveLength(1);
+    expect(
+      within(dueCardSection).getByRole('link', { name: 'Two Sum' }),
+    ).toHaveAttribute('target', '_blank');
+    expect(
+      within(dueCardSection).queryByRole('button'),
+    ).not.toBeInTheDocument();
+
+    expect(within(upcomingCardSection).getAllByRole('listitem')).toHaveLength(1);
+    expect(
+      within(upcomingCardSection).getByRole('link', { name: '3Sum' }),
+    ).toHaveAttribute('target', '_blank');
+    expect(
+      within(upcomingCardSection).queryByRole('button'),
     ).not.toBeInTheDocument();
   });
 

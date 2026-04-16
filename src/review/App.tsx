@@ -139,7 +139,11 @@ function RecentHistorySection({
   entries: ReviewHistoryEntry[];
 }) {
   return (
-    <section className="surface-card stack" aria-labelledby="recent-history-heading">
+    <section
+      className="surface-card stack"
+      data-testid="history-card"
+      aria-labelledby="recent-history-heading"
+    >
       <h2 id="recent-history-heading" className="section-title">
         Recent History
       </h2>
