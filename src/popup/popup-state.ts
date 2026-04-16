@@ -1,4 +1,5 @@
 import { applyFsrsReview, createEmptyCard } from '../lib/fsrs';
+import { parseTagsInput } from '../lib/metadata';
 import { createCardStore } from '../lib/storage';
 import { formatDueStatus } from '../lib/time';
 import type { FsrsGrade, ReviewCard } from '../lib/types';
@@ -11,6 +12,9 @@ export interface ActivePageState {
   status: string;
   lastReviewedAt: string | null;
   dueAt: string | null;
+  note: string;
+  tags: string[];
+  samePageCandidates: ReviewCard[];
 }
 
 const cardStore = createCardStore();
@@ -18,24 +22,81 @@ const cardStore = createCardStore();
 export async function loadActivePageState(): Promise<ActivePageState> {
   const activePage = await getActivePage();
   const card = await cardStore.getCard(activePage.normalizedUrl);
+  const samePageCandidates = isLeetCodeProblemUrl(activePage.url)
+    ? []
+    : await cardStore.findSamePageCandidates(activePage.normalizedUrl);
 
-  return toActivePageState(activePage, card);
+  return toActivePageState(activePage, card, undefined, samePageCandidates);
 }
 
 export async function submitReview(
   grade: FsrsGrade,
+  targetUrl?: string,
 ): Promise<ActivePageState> {
   const activePage = await getActivePage();
-  const existingCard = await cardStore.getCard(activePage.normalizedUrl);
+  const selectedUrl = targetUrl ?? activePage.normalizedUrl;
+  const existingCard = await cardStore.getCard(selectedUrl);
   const baseCard = existingCard
-    ? { ...existingCard, url: activePage.normalizedUrl, title: activePage.title }
-    : createEmptyCard(activePage.normalizedUrl, activePage.title);
+    ? { ...existingCard, url: selectedUrl }
+    : createEmptyCard(selectedUrl, activePage.title);
   const reviewedAt = new Date();
   const result = applyFsrsReview(baseCard, grade, reviewedAt);
 
   await cardStore.saveCard(result.card);
 
-  return toActivePageState(activePage, result.card, reviewedAt);
+  return toActivePageState(
+    { ...activePage, normalizedUrl: selectedUrl },
+    result.card,
+    reviewedAt,
+  );
+}
+
+export async function saveActivePageMetadata(
+  note: string,
+  tagsInput: string,
+  targetUrl?: string,
+): Promise<ActivePageState> {
+  const activePage = await getActivePage();
+  const selectedUrl = targetUrl ?? activePage.normalizedUrl;
+  const existingCard = await cardStore.getCard(selectedUrl);
+  const updatedCard = {
+    ...(existingCard ?? createEmptyCard(selectedUrl, activePage.title)),
+    url: selectedUrl,
+    note,
+    tags: parseTagsInput(tagsInput),
+    updatedAt: new Date().toISOString(),
+  };
+
+  await cardStore.saveCard(updatedCard);
+
+  return toActivePageState(
+    { ...activePage, normalizedUrl: selectedUrl },
+    updatedCard,
+  );
+}
+
+export async function useSamePageCandidate(
+  selectedUrl: string,
+): Promise<ActivePageState> {
+  const activePage = await getActivePage();
+  const currentCard = await cardStore.getCard(activePage.normalizedUrl);
+
+  if (currentCard && currentCard.url !== selectedUrl) {
+    await cardStore.deleteCard(currentCard.url);
+  }
+
+  const selectedCard = await cardStore.getCard(selectedUrl);
+
+  if (!selectedCard) {
+    throw new Error('Selected same-page card not found');
+  }
+
+  return toActivePageState(
+    { ...activePage, normalizedUrl: selectedCard.url },
+    selectedCard,
+    undefined,
+    [],
+  );
 }
 
 async function getActivePage(): Promise<{
@@ -62,6 +123,7 @@ function toActivePageState(
   activePage: { url: string; normalizedUrl: string; title: string },
   card: ReviewCard | null,
   now = new Date(),
+  samePageCandidates: ReviewCard[] = [],
 ): ActivePageState {
   return {
     url: activePage.url,
@@ -73,5 +135,17 @@ function toActivePageState(
         : formatDueStatus(new Date(card.dueAt).getTime(), now.getTime()),
     lastReviewedAt: card?.lastReviewedAt ?? null,
     dueAt: card?.dueAt ?? null,
+    note: card?.note ?? '',
+    tags: card?.tags ?? [],
+    samePageCandidates,
   };
+}
+
+function isLeetCodeProblemUrl(rawUrl: string): boolean {
+  const url = new URL(rawUrl);
+
+  return (
+    (url.hostname === 'leetcode.com' || url.hostname === 'www.leetcode.com') &&
+    url.pathname.startsWith('/problems/')
+  );
 }

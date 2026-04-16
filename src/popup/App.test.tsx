@@ -26,17 +26,21 @@ function createDeferred<T>() {
   return { promise, resolve, reject };
 }
 
-function createSavedPopupCard(): ReviewCard {
-  const card = {
-    ...createEmptyCard(ACTIVE_TAB.url, ACTIVE_TAB.title),
-    dueAt: '2026-04-18T00:00:00.000Z',
-    lastReviewedAt: '2026-04-17T00:00:00.000Z',
-    reviewCount: 1,
-    stability: 3.1,
-    difficulty: 5.6,
-  };
+function createSavedPopupCard(
+  overrides: Partial<ReviewCard> = {},
+): ReviewCard {
+  const card = createEmptyCard(
+    overrides.url ?? ACTIVE_TAB.url,
+    overrides.title ?? ACTIVE_TAB.title,
+  );
 
-  return card;
+  card.dueAt = '2026-04-18T00:00:00.000Z';
+  card.lastReviewedAt = '2026-04-17T00:00:00.000Z';
+  card.reviewCount = 1;
+  card.stability = 3.1;
+  card.difficulty = 5.6;
+
+  return { ...card, ...overrides };
 }
 
 function storageKeyFor(url: string): string {
@@ -180,6 +184,93 @@ describe('popup app', () => {
         reviewCount: 1,
         lastReviewedAt: expect.any(String),
       });
+    });
+  });
+
+  it('saves note and parsed tags from the popup metadata form', async () => {
+    const { store } = installChrome();
+    const user = userEvent.setup();
+
+    render(<App />);
+
+    await screen.findByText(ACTIVE_TAB.title);
+    await user.type(screen.getByLabelText('Note'), 'Revisit overflow edge cases');
+    await user.type(screen.getByLabelText('Tags'), '#Array#Two Pointers#array');
+    await user.click(screen.getByRole('button', { name: 'Save metadata' }));
+
+    await waitFor(() => {
+      expect(store.get(storageKeyFor(ACTIVE_TAB.url))).toMatchObject({
+        note: 'Revisit overflow edge cases',
+        tags: ['Array', 'Two Pointers'],
+      });
+    });
+  });
+
+  it('shows LeetCode submissions pages as the same canonical card', async () => {
+    const canonicalCard = createSavedPopupCard({
+      url: 'https://leetcode.com/problems/two-sum/',
+      title: 'Two Sum',
+    });
+
+    installChrome({
+      tabs: [
+        {
+          id: 1,
+          url: 'https://leetcode.com/problems/two-sum/submissions/',
+          title: 'Two Sum - LeetCode',
+        },
+      ],
+      storageEntries: {
+        'reviewCard:https://leetcode.com/problems/two-sum/': canonicalCard,
+      },
+    });
+
+    render(<App />);
+
+    expect(await screen.findByTestId('popup-status-chip')).not.toHaveTextContent(
+      'New',
+    );
+    expect(
+      screen.getByText('https://leetcode.com/problems/two-sum/'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows same-page suggestions for non-LeetCode prefix matches and keeps the selected card', async () => {
+    const keptCard = createSavedPopupCard({
+      url: 'https://example.com/problems/two-sum/',
+      title: 'Two Sum',
+    });
+    const duplicateCard = createSavedPopupCard({
+      url: 'https://example.com/problems/two-sum/submissions/',
+      title: 'Two Sum Attempt',
+    });
+    const { store } = installChrome({
+      tabs: [
+        {
+          id: 1,
+          url: 'https://example.com/problems/two-sum/submissions/',
+          title: 'Two Sum Attempt',
+        },
+      ],
+      storageEntries: {
+        [storageKeyFor(keptCard.url)]: keptCard,
+        [storageKeyFor(duplicateCard.url)]: duplicateCard,
+      },
+    });
+    const user = userEvent.setup();
+
+    render(<App />);
+
+    expect(await screen.findByText('Possible same page')).toBeInTheDocument();
+    await user.click(
+      screen.getByRole('button', { name: 'Use same card for Two Sum' }),
+    );
+
+    await waitFor(() => {
+      expect(store.has(storageKeyFor(duplicateCard.url))).toBe(false);
+    });
+    expect(store.get(storageKeyFor(keptCard.url))).toMatchObject({
+      title: 'Two Sum',
     });
   });
 
