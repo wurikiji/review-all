@@ -30,11 +30,11 @@ describe('normalizeProblemUrl', () => {
     ).toBe('https://leetcode.com/problems/two-sum/?envType=study-plan-v2');
   });
 
-  it('treats identical URLs as same-page prefix candidates', () => {
+  it('treats a problem page and a deeper same-page subpath as same-page prefix candidates', () => {
     expect(
       isSamePagePrefixCandidate(
         'https://example.com/problems/two-sum/',
-        'https://example.com/problems/two-sum/',
+        'https://example.com/problems/two-sum/submissions/',
       ),
     ).toBe(true);
   });
