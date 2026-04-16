@@ -1,28 +1,45 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createEmptyCard } from './fsrs';
 import { normalizeProblemUrl } from './url';
 
-describe('card store', () => {
-  beforeEach(() => {
-    const store = new Map<string, unknown>();
+const STORAGE_PREFIX = 'reviewCard:';
 
-    vi.stubGlobal('chrome', {
-      storage: {
-        local: {
-          async get(key: string) {
-            return { [key]: store.get(key) };
-          },
-          async set(value: Record<string, unknown>) {
-            for (const [key, entry] of Object.entries(value)) {
-              store.set(key, entry);
-            }
-          },
+function storageKeyFor(url: string): string {
+  return `${STORAGE_PREFIX}${normalizeProblemUrl(url)}`;
+}
+
+function installChromeStorage(initialEntries: Record<string, unknown> = {}) {
+  const store = new Map<string, unknown>(Object.entries(initialEntries));
+
+  vi.stubGlobal('chrome', {
+    storage: {
+      local: {
+        async get(keys: string | string[] | null) {
+          if (keys === null) {
+            return Object.fromEntries(store.entries());
+          }
+
+          if (typeof keys === 'string') {
+            return { [keys]: store.get(keys) };
+          }
+
+          return Object.fromEntries(keys.map((key) => [key, store.get(key)]));
+        },
+        async set(value: Record<string, unknown>) {
+          for (const [key, entry] of Object.entries(value)) {
+            store.set(key, entry);
+          }
         },
       },
-    });
-  });
+    },
+  } as typeof chrome);
 
+  return store;
+}
+
+describe('card store', () => {
   it('saves and retrieves a card by normalized URL', async () => {
+    const store = installChromeStorage();
     const { createCardStore } = await import('./storage');
     const cardStore = createCardStore();
     const card = createEmptyCard(
@@ -36,40 +53,17 @@ describe('card store', () => {
     );
 
     expect(saved?.url).toBe(normalizeProblemUrl(card.url));
+    expect(store.has(storageKeyFor(card.url))).toBe(true);
   });
 
-  it('preserves unrelated cards written while saving', async () => {
-    const store = new Map<string, unknown>();
-    const storageKey = 'reviewCards';
-    const concurrentCard = createEmptyCard(
+  it('preserves unrelated cards stored under separate keys', async () => {
+    const unrelatedCard = createEmptyCard(
       'https://example.com/problem/2',
       'Three Sum',
     );
-    const chrome = {
-      storage: {
-        local: {
-          async get(key: string) {
-            const snapshot = store.get(key);
-
-            queueMicrotask(() => {
-              store.set(key, {
-                ...(snapshot as Record<string, unknown> | undefined),
-                [concurrentCard.url]: concurrentCard,
-              });
-            });
-
-            return { [key]: snapshot ?? {} };
-          },
-          async set(value: Record<string, unknown>) {
-            for (const [key, entry] of Object.entries(value)) {
-              store.set(key, entry);
-            }
-          },
-        },
-      },
-    };
-
-    vi.stubGlobal('chrome', chrome);
+    const store = installChromeStorage({
+      [storageKeyFor(unrelatedCard.url)]: unrelatedCard,
+    });
 
     const { createCardStore } = await import('./storage');
     const cardStore = createCardStore();
@@ -80,17 +74,11 @@ describe('card store', () => {
 
     await cardStore.saveCard(savedCard);
 
-    const cards = (store.get(storageKey) as Record<string, typeof savedCard>) ?? {};
-
-    expect(cards[normalizeProblemUrl(savedCard.url)]?.url).toBe(
-      normalizeProblemUrl(savedCard.url),
-    );
-    expect(cards[concurrentCard.url]?.url).toBe(concurrentCard.url);
+    expect(store.get(storageKeyFor(savedCard.url))).toEqual(savedCard);
+    expect(store.get(storageKeyFor(unrelatedCard.url))).toEqual(unrelatedCard);
   });
 
   it('returns due cards filtered and sorted by dueAt ascending', async () => {
-    const { createCardStore } = await import('./storage');
-    const storageKey = 'reviewCards';
     const dueEarly = createEmptyCard('https://example.com/problem/1', 'One');
     dueEarly.dueAt = '2026-04-16T09:00:00.000Z';
     const dueLate = createEmptyCard('https://example.com/problem/2', 'Two');
@@ -104,31 +92,16 @@ describe('card store', () => {
       'Five',
     );
 
-    vi.stubGlobal('chrome', {
-      storage: {
-        local: {
-          async get(key: string) {
-            if (key !== storageKey) {
-              return { [key]: {} };
-            }
-
-            return {
-              [key]: {
-                [dueLate.url]: dueLate,
-                [upcoming.url]: upcoming,
-                [dueEarly.url]: dueEarly,
-                [dueMiddle.url]: dueMiddle,
-                [unscheduled.url]: unscheduled,
-              },
-            };
-          },
-          async set() {
-            // no-op for this test
-          },
-        },
-      },
+    installChromeStorage({
+      [storageKeyFor(dueLate.url)]: dueLate,
+      [storageKeyFor(upcoming.url)]: upcoming,
+      [storageKeyFor(dueEarly.url)]: dueEarly,
+      [storageKeyFor(dueMiddle.url)]: dueMiddle,
+      [storageKeyFor(unscheduled.url)]: unscheduled,
+      legacyEntry: { notACard: true },
     });
 
+    const { createCardStore } = await import('./storage');
     const cardStore = createCardStore();
     const dueCards = await cardStore.getDueCards(
       new Date('2026-04-16T12:00:00.000Z'),
@@ -142,8 +115,6 @@ describe('card store', () => {
   });
 
   it('returns upcoming cards filtered and sorted by dueAt ascending', async () => {
-    const { createCardStore } = await import('./storage');
-    const storageKey = 'reviewCards';
     const upcomingSoon = createEmptyCard(
       'https://example.com/problem/1',
       'One',
@@ -166,31 +137,16 @@ describe('card store', () => {
       'Five',
     );
 
-    vi.stubGlobal('chrome', {
-      storage: {
-        local: {
-          async get(key: string) {
-            if (key !== storageKey) {
-              return { [key]: {} };
-            }
-
-            return {
-              [key]: {
-                [upcomingLater.url]: upcomingLater,
-                [due.url]: due,
-                [upcomingSoon.url]: upcomingSoon,
-                [upcomingMiddle.url]: upcomingMiddle,
-                [unscheduled.url]: unscheduled,
-              },
-            };
-          },
-          async set() {
-            // no-op for this test
-          },
-        },
-      },
+    installChromeStorage({
+      [storageKeyFor(upcomingLater.url)]: upcomingLater,
+      [storageKeyFor(due.url)]: due,
+      [storageKeyFor(upcomingSoon.url)]: upcomingSoon,
+      [storageKeyFor(upcomingMiddle.url)]: upcomingMiddle,
+      [storageKeyFor(unscheduled.url)]: unscheduled,
+      legacyEntry: { notACard: true },
     });
 
+    const { createCardStore } = await import('./storage');
     const cardStore = createCardStore();
     const upcomingCards = await cardStore.getUpcomingCards(
       new Date('2026-04-16T12:00:00.000Z'),

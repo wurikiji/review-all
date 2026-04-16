@@ -1,32 +1,44 @@
 import { normalizeProblemUrl } from './url';
 import type { ReviewCard } from './types';
 
-const STORAGE_KEY = 'reviewCards';
+const STORAGE_PREFIX = 'reviewCard:';
 
 export function createCardStore() {
   async function getAllCards(): Promise<Record<string, ReviewCard>> {
-    const result = await chrome.storage.local.get(STORAGE_KEY);
-    return (result[STORAGE_KEY] as Record<string, ReviewCard> | undefined) ?? {};
+    const result = await chrome.storage.local.get(null);
+    const cards: Record<string, ReviewCard> = {};
+
+    for (const [key, value] of Object.entries(result)) {
+      if (!key.startsWith(STORAGE_PREFIX) || !isReviewCard(value)) {
+        continue;
+      }
+
+      const normalizedUrl = normalizeProblemUrl(value.url);
+      cards[normalizedUrl] = { ...value, url: normalizedUrl };
+    }
+
+    return cards;
   }
 
   return {
     getAllCards,
 
     async getCard(url: string): Promise<ReviewCard | null> {
-      const allCards = await getAllCards();
-      return allCards[normalizeProblemUrl(url)] ?? null;
+      const normalizedUrl = normalizeProblemUrl(url);
+      const result = await chrome.storage.local.get(storageKeyFor(normalizedUrl));
+      const card = result[storageKeyFor(normalizedUrl)];
+
+      if (isReviewCard(card)) {
+        return { ...card, url: normalizedUrl };
+      }
+
+      return null;
     },
 
     async saveCard(card: ReviewCard): Promise<void> {
       const normalizedUrl = normalizeProblemUrl(card.url);
-      const initialCards = await getAllCards();
-      const latestCards = await getAllCards();
       await chrome.storage.local.set({
-        [STORAGE_KEY]: {
-          ...initialCards,
-          ...latestCards,
-          [normalizedUrl]: { ...card, url: normalizedUrl },
-        },
+        [storageKeyFor(normalizedUrl)]: { ...card, url: normalizedUrl },
       });
     },
 
@@ -44,6 +56,19 @@ export function createCardStore() {
         .sort((left, right) => compareDueAt(left.dueAt, right.dueAt));
     },
   };
+}
+
+function storageKeyFor(normalizedUrl: string): string {
+  return `${STORAGE_PREFIX}${normalizedUrl}`;
+}
+
+function isReviewCard(value: unknown): value is ReviewCard {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'url' in value &&
+    typeof (value as { url?: unknown }).url === 'string'
+  );
 }
 
 function compareDueAt(left: string | null, right: string | null): number {
