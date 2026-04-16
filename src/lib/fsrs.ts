@@ -44,18 +44,16 @@ export function applyFsrsReview(
   reviewedAt: Date,
 ): { card: ReviewCard; metadata: { reviewKind: ReviewKind } } {
   const reviewKind = getReviewKind(card.lastReviewedAt, reviewedAt);
+  const reviewState =
+    reviewKind === 'first' ? null : requireReviewState(card);
   const stability =
     reviewKind === 'first'
       ? INITIAL_STABILITY_BY_GRADE[grade]
-      : nextStability(
-          card.stability ?? INITIAL_STABILITY_BY_GRADE.Good,
-          grade,
-          reviewKind,
-        );
+      : nextStability(reviewState.stability, grade, reviewKind);
   const difficulty =
     reviewKind === 'first'
       ? initialDifficulty(grade)
-      : nextDifficulty(card.difficulty ?? initialDifficulty('Good'), grade);
+      : nextDifficulty(reviewState.difficulty, grade);
   const dueAt = nextDueAt(reviewedAt, stability, grade, reviewKind);
   const reviewedAtIso = reviewedAt.toISOString();
   const dueAtIso = dueAt.toISOString();
@@ -95,12 +93,23 @@ function getReviewKind(
   }
 
   const previous = new Date(lastReviewedAt);
-  const sameUtcDay =
-    previous.getUTCFullYear() === reviewedAt.getUTCFullYear() &&
-    previous.getUTCMonth() === reviewedAt.getUTCMonth() &&
-    previous.getUTCDate() === reviewedAt.getUTCDate();
+  const elapsedMs = reviewedAt.getTime() - previous.getTime();
 
-  return sameUtcDay ? 'same-day' : 'inter-day';
+  return elapsedMs < 24 * 60 * 60 * 1000 ? 'same-day' : 'inter-day';
+}
+
+function requireReviewState(card: ReviewCard): {
+  stability: number;
+  difficulty: number;
+} {
+  if (card.stability === null || card.difficulty === null) {
+    throw new Error('Reviewed card is missing FSRS stability or difficulty');
+  }
+
+  return {
+    stability: card.stability,
+    difficulty: card.difficulty,
+  };
 }
 
 function initialDifficulty(grade: FsrsGrade): number {

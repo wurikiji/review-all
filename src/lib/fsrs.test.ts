@@ -31,4 +31,48 @@ describe('FSRS scheduler', () => {
     expect(second.metadata.reviewKind).toBe('same-day');
     expect(second.card.reviewCount).toBe(2);
   });
+
+  it('keeps short-gap reviews on the same-day path even across midnight UTC', () => {
+    const first = applyFsrsReview(
+      createEmptyCard('https://example.com/problem/1', 'Two Sum'),
+      'Good',
+      new Date('2026-04-16T23:50:00.000Z'),
+    );
+
+    const second = applyFsrsReview(
+      first.card,
+      'Hard',
+      new Date('2026-04-17T00:10:00.000Z'),
+    );
+
+    expect(second.metadata.reviewKind).toBe('same-day');
+  });
+
+  it('uses the inter-day path after a full day has elapsed', () => {
+    const first = applyFsrsReview(
+      createEmptyCard('https://example.com/problem/1', 'Two Sum'),
+      'Good',
+      new Date('2026-04-16T10:00:00.000Z'),
+    );
+
+    const second = applyFsrsReview(
+      first.card,
+      'Good',
+      new Date('2026-04-17T10:01:00.000Z'),
+    );
+
+    expect(second.metadata.reviewKind).toBe('inter-day');
+    expect(second.card.reviewCount).toBe(2);
+    expect(second.card.history.at(-1)?.reviewKind).toBe('inter-day');
+  });
+
+  it('rejects corrupted reviewed cards that are missing scheduler values', () => {
+    const card = createEmptyCard('https://example.com/problem/1', 'Two Sum');
+    card.lastReviewedAt = '2026-04-16T10:00:00.000Z';
+    card.reviewCount = 1;
+
+    expect(() =>
+      applyFsrsReview(card, 'Good', new Date('2026-04-17T10:01:00.000Z')),
+    ).toThrow('Reviewed card is missing FSRS stability or difficulty');
+  });
 });
