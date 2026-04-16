@@ -7,6 +7,7 @@ export function createCardStore() {
   async function getAllCards(): Promise<Record<string, ReviewCard>> {
     const result = await chrome.storage.local.get(null);
     const cards: Record<string, ReviewCard> = {};
+    const selectedKeys: Record<string, string> = {};
 
     for (const [key, value] of Object.entries(result)) {
       if (!key.startsWith(STORAGE_PREFIX) || !isReviewCard(value)) {
@@ -14,10 +15,18 @@ export function createCardStore() {
       }
 
       const normalizedUrl = normalizeProblemUrl(value.url);
+      const canonicalKey = storageKeyFor(normalizedUrl);
+      const existingKey = selectedKeys[normalizedUrl];
+
+      if (existingKey === canonicalKey && key !== canonicalKey) {
+        continue;
+      }
+
       cards[normalizedUrl] = withMetadataDefaults({
         ...value,
         url: normalizedUrl,
       });
+      selectedKeys[normalizedUrl] = key;
     }
 
     return cards;

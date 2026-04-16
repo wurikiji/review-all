@@ -100,6 +100,38 @@ describe('card store', () => {
     expect(card?.url).toBe('https://leetcode.com/problems/two-sum/');
   });
 
+  it('prefers the canonical storage key when both canonical and legacy LeetCode entries exist', async () => {
+    const canonicalCard = createEmptyCard(
+      'https://leetcode.com/problems/two-sum/',
+      'Canonical Two Sum',
+    );
+    canonicalCard.note = 'canonical note';
+    canonicalCard.reviewCount = 3;
+
+    const legacyCard = createEmptyCard(
+      'https://leetcode.com/problems/two-sum/submissions/',
+      'Legacy Two Sum',
+    );
+    legacyCard.note = 'legacy note';
+    legacyCard.reviewCount = 1;
+
+    installChromeStorage({
+      'reviewCard:https://leetcode.com/problems/two-sum/': canonicalCard,
+      'reviewCard:https://leetcode.com/problems/two-sum/submissions/':
+        legacyCard,
+    });
+
+    const { createCardStore } = await import('./storage');
+    const cards = await createCardStore().getAllCards();
+
+    expect(cards['https://leetcode.com/problems/two-sum/']).toMatchObject({
+      url: 'https://leetcode.com/problems/two-sum/',
+      title: 'Canonical Two Sum',
+      note: 'canonical note',
+      reviewCount: 3,
+    });
+  });
+
   it('deletes a legacy LeetCode subpage card when deleting by the canonical URL', async () => {
     const storedCard = createEmptyCard(
       'https://leetcode.com/problems/two-sum/submissions/',
