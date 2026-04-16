@@ -48,6 +48,15 @@ describe('normalizeProblemUrl', () => {
     ).toBe(false);
   });
 
+  it('rejects sibling paths that only share a common prefix', () => {
+    expect(
+      isSamePagePrefixCandidate(
+        'https://example.com/a/b/c',
+        'https://example.com/a/b/d',
+      ),
+    ).toBe(false);
+  });
+
   it('rejects differing query params on the same path', () => {
     expect(
       isSamePagePrefixCandidate(

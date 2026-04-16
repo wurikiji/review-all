@@ -47,9 +47,11 @@ export function isSamePagePrefixCandidate(
 
   const leftSegments = getComparablePathSegments(left.pathname);
   const rightSegments = getComparablePathSegments(right.pathname);
-  const sharedSegments = getSharedPrefixLength(leftSegments, rightSegments);
 
-  return sharedSegments >= 2;
+  return (
+    isPathPrefix(leftSegments, rightSegments) ||
+    isPathPrefix(rightSegments, leftSegments)
+  );
 }
 
 function canonicalizeLeetCodeProblemUrl(url: URL): void {
@@ -68,16 +70,6 @@ function getComparablePathSegments(pathname: string): string[] {
   return pathname.split('/').filter(Boolean);
 }
 
-function getSharedPrefixLength(left: string[], right: string[]): number {
-  let index = 0;
-
-  while (index < left.length && index < right.length) {
-    if (left[index] !== right[index]) {
-      break;
-    }
-
-    index += 1;
-  }
-
-  return index;
+function isPathPrefix(prefix: string[], full: string[]): boolean {
+  return prefix.length >= 2 && prefix.length <= full.length && prefix.every((segment, index) => segment === full[index]);
 }
