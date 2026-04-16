@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { createCardStore } from '../lib/storage';
 import { formatDueStatus } from '../lib/time';
-import type { ReviewCard } from '../lib/types';
+import type { FsrsGrade, ReviewCard } from '../lib/types';
 
 const cardStore = createCardStore();
 
 export default function App() {
   const [dueCards, setDueCards] = useState<ReviewCard[]>([]);
   const [upcomingCards, setUpcomingCards] = useState<ReviewCard[]>([]);
+  const [historyEntries, setHistoryEntries] = useState<ReviewHistoryEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -19,14 +20,16 @@ export default function App() {
       setError(null);
 
       try {
-        const [due, upcoming] = await Promise.all([
+        const [due, upcoming, allCards] = await Promise.all([
           cardStore.getDueCards(),
           cardStore.getUpcomingCards(),
+          cardStore.getAllCards(),
         ]);
 
         if (!cancelled) {
           setDueCards(due);
           setUpcomingCards(upcoming);
+          setHistoryEntries(getRecentHistoryEntries(Object.values(allCards)));
         }
       } catch (cause) {
         if (!cancelled) {
@@ -55,6 +58,7 @@ export default function App() {
         <>
           <QueueSection title="Due" cards={dueCards} />
           <QueueSection title="Upcoming" cards={upcomingCards} />
+          <RecentHistorySection entries={historyEntries} />
         </>
       ) : null}
     </main>
@@ -94,6 +98,67 @@ function QueueSection({
   );
 }
 
+function RecentHistorySection({
+  entries,
+}: {
+  entries: ReviewHistoryEntry[];
+}) {
+  return (
+    <section aria-labelledby="recent-history-heading">
+      <h2 id="recent-history-heading">Recent History</h2>
+      {entries.length === 0 ? (
+        <p>No review history.</p>
+      ) : (
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Problem</th>
+              <th scope="col">Grade</th>
+              <th scope="col">Reviewed</th>
+            </tr>
+          </thead>
+          <tbody>
+            {entries.map((entry) => (
+              <tr key={`${entry.url}:${entry.reviewedAt}`}>
+                <td>
+                  <a href={entry.url} target="_blank" rel="noreferrer">
+                    {entry.title}
+                  </a>
+                </td>
+                <td>{entry.grade}</td>
+                <td>{entry.reviewedAt}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
 function getErrorMessage(cause: unknown): string {
   return cause instanceof Error ? cause.message : 'Unknown review page error';
+}
+
+interface ReviewHistoryEntry {
+  url: string;
+  title: string;
+  grade: FsrsGrade;
+  reviewedAt: string;
+}
+
+function getRecentHistoryEntries(cards: ReviewCard[]): ReviewHistoryEntry[] {
+  return cards
+    .flatMap((card) =>
+      card.history.map((entry) => ({
+        url: card.url,
+        title: card.title,
+        grade: entry.grade,
+        reviewedAt: entry.reviewedAt,
+      })),
+    )
+    .sort(
+      (left, right) =>
+        new Date(right.reviewedAt).getTime() - new Date(left.reviewedAt).getTime(),
+    );
 }
