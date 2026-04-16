@@ -23,4 +23,6 @@ export interface ReviewCard {
   reviewCount: number;
   lapseCount: number;
   history: ReviewLogEntry[];
+  note: string;
+  tags: string[];
 }

@@ -63,6 +63,88 @@ describe('card store', () => {
     expect(store.has(storageKeyFor(card.url))).toBe(true);
   });
 
+  it('defaults missing note and tags when reading legacy cards', async () => {
+    const legacyCard = {
+      ...createEmptyCard('https://example.com/problem/1', 'Two Sum'),
+      url: 'https://example.com/problem/1',
+    };
+    delete (legacyCard as { note?: string }).note;
+    delete (legacyCard as { tags?: string[] }).tags;
+
+    installChromeStorage({
+      [storageKeyFor(legacyCard.url)]: legacyCard,
+    });
+
+    const { createCardStore } = await import('./storage');
+    const card = await createCardStore().getCard(legacyCard.url);
+
+    expect(card?.note).toBe('');
+    expect(card?.tags).toEqual([]);
+  });
+
+  it('finds a LeetCode card saved under a subpage URL through the canonical base problem URL', async () => {
+    const storedCard = createEmptyCard(
+      'https://leetcode.com/problems/two-sum/submissions/',
+      'Two Sum',
+    );
+    installChromeStorage({
+      'reviewCard:https://leetcode.com/problems/two-sum/submissions/':
+        storedCard,
+    });
+
+    const { createCardStore } = await import('./storage');
+    const card = await createCardStore().getCard(
+      'https://leetcode.com/problems/two-sum/',
+    );
+
+    expect(card?.url).toBe('https://leetcode.com/problems/two-sum/');
+  });
+
+  it('returns same-prefix candidates for non-LeetCode pages only from the same origin', async () => {
+    const baseCard = createEmptyCard('https://example.com/problems/two-sum/', 'Two Sum');
+    const subpageCard = createEmptyCard(
+      'https://example.com/problems/two-sum/submissions/',
+      'Two Sum Submissions',
+    );
+    const unrelatedCard = createEmptyCard(
+      'https://other.example.com/problems/two-sum/submissions/',
+      'Wrong Origin',
+    );
+
+    installChromeStorage({
+      [storageKeyFor(baseCard.url)]: baseCard,
+      [storageKeyFor(subpageCard.url)]: subpageCard,
+      [storageKeyFor(unrelatedCard.url)]: unrelatedCard,
+    });
+
+    const { createCardStore } = await import('./storage');
+    const candidates = await createCardStore().findSamePageCandidates(
+      'https://example.com/problems/two-sum/submissions/',
+    );
+
+    expect(candidates.map((card) => card.url)).toEqual([
+      'https://example.com/problems/two-sum/',
+    ]);
+  });
+
+  it('persists note and tags when saving card metadata', async () => {
+    const store = installChromeStorage();
+    const { createCardStore } = await import('./storage');
+    const cardStore = createCardStore();
+    const card = createEmptyCard('https://example.com/problem/1', 'Two Sum');
+
+    await cardStore.saveCard({
+      ...card,
+      note: 'Revisit binary-search edge cases',
+      tags: ['Array', 'Binary Search'],
+    });
+
+    expect(store.get(storageKeyFor(card.url))).toMatchObject({
+      note: 'Revisit binary-search edge cases',
+      tags: ['Array', 'Binary Search'],
+    });
+  });
+
   it('preserves unrelated cards stored under separate keys', async () => {
     const unrelatedCard = createEmptyCard(
       'https://example.com/problem/2',

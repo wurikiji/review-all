@@ -35,6 +35,8 @@ export function createEmptyCard(url: string, title: string): ReviewCard {
     reviewCount: 0,
     lapseCount: 0,
     history: [],
+    note: '',
+    tags: [],
   };
 }
 

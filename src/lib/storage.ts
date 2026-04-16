@@ -1,4 +1,4 @@
-import { normalizeProblemUrl } from './url';
+import { isSamePagePrefixCandidate, normalizeProblemUrl } from './url';
 import type { ReviewCard } from './types';
 
 const STORAGE_PREFIX = 'reviewCard:';
@@ -14,7 +14,10 @@ export function createCardStore() {
       }
 
       const normalizedUrl = normalizeProblemUrl(value.url);
-      cards[normalizedUrl] = { ...value, url: normalizedUrl };
+      cards[normalizedUrl] = withMetadataDefaults({
+        ...value,
+        url: normalizedUrl,
+      });
     }
 
     return cards;
@@ -29,7 +32,14 @@ export function createCardStore() {
       const card = result[storageKeyFor(normalizedUrl)];
 
       if (isReviewCard(card)) {
-        return { ...card, url: normalizedUrl };
+        return withMetadataDefaults({ ...card, url: normalizedUrl });
+      }
+
+      const allCards = await getAllCards();
+      const legacyCard = allCards[normalizedUrl];
+
+      if (legacyCard) {
+        return legacyCard;
       }
 
       return null;
@@ -38,7 +48,10 @@ export function createCardStore() {
     async saveCard(card: ReviewCard): Promise<void> {
       const normalizedUrl = normalizeProblemUrl(card.url);
       await chrome.storage.local.set({
-        [storageKeyFor(normalizedUrl)]: { ...card, url: normalizedUrl },
+        [storageKeyFor(normalizedUrl)]: withMetadataDefaults({
+          ...card,
+          url: normalizedUrl,
+        }),
       });
     },
 
@@ -60,11 +73,30 @@ export function createCardStore() {
         .filter((card) => card.dueAt !== null && new Date(card.dueAt) > now)
         .sort((left, right) => compareDueAt(left.dueAt, right.dueAt));
     },
+
+    async findSamePageCandidates(url: string): Promise<ReviewCard[]> {
+      const normalizedUrl = normalizeProblemUrl(url);
+      const allCards = Object.values(await getAllCards());
+
+      return allCards.filter(
+        (card) =>
+          card.url !== normalizedUrl &&
+          isSamePagePrefixCandidate(card.url, normalizedUrl),
+      );
+    },
   };
 }
 
 function storageKeyFor(normalizedUrl: string): string {
   return `${STORAGE_PREFIX}${normalizedUrl}`;
+}
+
+function withMetadataDefaults(card: ReviewCard): ReviewCard {
+  return {
+    ...card,
+    note: card.note ?? '',
+    tags: card.tags ?? [],
+  };
 }
 
 function isReviewCard(value: unknown): value is ReviewCard {
