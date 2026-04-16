@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { parseTagsInput } from '../lib/metadata';
 import { createCardStore } from '../lib/storage';
 import { formatDueStatus } from '../lib/time';
 import type { FsrsGrade, ReviewCard } from '../lib/types';
@@ -12,52 +13,53 @@ export default function App() {
   const [historyEntries, setHistoryEntries] = useState<ReviewHistoryEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
+  const isMountedRef = useRef(true);
 
-  useEffect(() => {
-    let cancelled = false;
+  async function loadQueue() {
+    setLoading(true);
+    setError(null);
 
-    async function loadQueue() {
-      setLoading(true);
-      setError(null);
+    try {
+      const now = new Date();
+      const allCards = Object.values(await cardStore.getAllCards());
+      const { dueCards, upcomingCards, historyEntries } = getReviewSections(
+        allCards,
+        now,
+      );
 
-      try {
-        const now = new Date();
-        const allCards = Object.values(await cardStore.getAllCards());
-        const { dueCards, upcomingCards, historyEntries } = getReviewSections(
-          allCards,
-          now,
-        );
+      if (!isMountedRef.current) {
+        return;
+      }
 
-        if (!cancelled) {
-          setDueCards(dueCards);
-          setUpcomingCards(upcomingCards);
-          setHistoryEntries(historyEntries);
-        }
-      } catch (cause) {
-        if (!cancelled) {
-          setError(getErrorMessage(cause));
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
+      setDueCards(dueCards);
+      setUpcomingCards(upcomingCards);
+      setHistoryEntries(historyEntries);
+    } catch (cause) {
+      if (isMountedRef.current) {
+        setError(getErrorMessage(cause));
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setLoading(false);
       }
     }
+  }
 
+  useEffect(() => {
+    isMountedRef.current = true;
     void loadQueue();
 
     return () => {
-      cancelled = true;
+      isMountedRef.current = false;
     };
-  }, [reloadToken]);
+  }, []);
 
   async function handleRemove(url: string) {
     setError(null);
 
     try {
       await cardStore.deleteCard(url);
-      setReloadToken((value) => value + 1);
+      await loadQueue();
     } catch (cause) {
       setError(getErrorMessage(cause));
     }
@@ -79,6 +81,7 @@ export default function App() {
         testId="due-card"
         cards={dueCards}
         isReady={!loading && !error}
+        onReload={loadQueue}
         onRemove={handleRemove}
       />
       <QueueSection
@@ -86,6 +89,7 @@ export default function App() {
         testId="upcoming-card"
         cards={upcomingCards}
         isReady={!loading && !error}
+        onReload={loadQueue}
         onRemove={handleRemove}
       />
       {!loading && !error ? (
@@ -102,12 +106,14 @@ function QueueSection({
   testId,
   cards,
   isReady,
+  onReload,
   onRemove,
 }: {
   title: string;
   testId: string;
   cards: ReviewCard[];
   isReady: boolean;
+  onReload: () => Promise<void>;
   onRemove: (url: string) => Promise<void>;
 }) {
   return (
@@ -124,7 +130,7 @@ function QueueSection({
       ) : (
         <ul className="queue-list">
           {cards.map((card) => (
-            <QueueRow key={card.url} card={card} onRemove={onRemove} />
+            <QueueRow key={card.url} card={card} onReload={onReload} onRemove={onRemove} />
           ))}
         </ul>
       )}
@@ -134,19 +140,53 @@ function QueueSection({
 
 function QueueRow({
   card,
+  onReload,
   onRemove,
 }: {
   card: ReviewCard;
+  onReload: () => Promise<void>;
   onRemove: (url: string) => Promise<void>;
 }) {
   const [isConfirmingRemove, setIsConfirmingRemove] = useState(false);
   const [isRemoving, setIsRemoving] = useState(false);
+  const [isEditingMetadata, setIsEditingMetadata] = useState(false);
+  const [noteInput, setNoteInput] = useState(card.note);
+  const [tagsInput, setTagsInput] = useState(card.tags.map((tag) => `#${tag}`).join(''));
+
+  function handleStartEditingMetadata() {
+    setNoteInput(card.note);
+    setTagsInput(card.tags.map((tag) => `#${tag}`).join(''));
+    setIsEditingMetadata(true);
+  }
+
+  function handleCancelEditingMetadata() {
+    setNoteInput(card.note);
+    setTagsInput(card.tags.map((tag) => `#${tag}`).join(''));
+    setIsEditingMetadata(false);
+  }
 
   async function handleConfirmRemove() {
     setIsRemoving(true);
 
     try {
       await onRemove(card.url);
+    } finally {
+      setIsRemoving(false);
+    }
+  }
+
+  async function handleSaveMetadata() {
+    setIsRemoving(true);
+
+    try {
+      await cardStore.saveCard({
+        ...card,
+        note: noteInput,
+        tags: parseTagsInput(tagsInput),
+        updatedAt: new Date().toISOString(),
+      });
+      await onReload();
+      setIsEditingMetadata(false);
     } finally {
       setIsRemoving(false);
     }
@@ -168,6 +208,15 @@ function QueueRow({
           <span className="queue-meta">
             {formatDueStatus(new Date(card.dueAt).getTime())}
           </span>
+        ) : null}
+        {card.tags.length > 0 ? (
+          <div className="queue-tags">
+            {card.tags.map((tag) => (
+              <span key={tag} className="status-chip" data-status-tone="new">
+                {tag}
+              </span>
+            ))}
+          </div>
         ) : null}
       </div>
       {isConfirmingRemove ? (
@@ -195,6 +244,43 @@ function QueueRow({
           onClick={() => setIsConfirmingRemove(true)}
         >
           Remove
+        </button>
+      )}
+      {isEditingMetadata ? (
+        <div className="stack">
+          <label className="stack">
+            <span className="meta-label">{`Note for ${card.title}`}</span>
+            <textarea
+              aria-label={`Note for ${card.title}`}
+              value={noteInput}
+              onChange={(event) => setNoteInput(event.target.value)}
+            />
+          </label>
+          <label className="stack">
+            <span className="meta-label">{`Tags for ${card.title}`}</span>
+            <input
+              aria-label={`Tags for ${card.title}`}
+              type="text"
+              value={tagsInput}
+              onChange={(event) => setTagsInput(event.target.value)}
+            />
+          </label>
+          <div className="button-row">
+            <button type="button" onClick={() => void handleSaveMetadata()} disabled={isRemoving}>
+              {`Save metadata for ${card.title}`}
+            </button>
+            <button type="button" onClick={handleCancelEditingMetadata} disabled={isRemoving}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          aria-label={`Edit metadata for ${card.title}`}
+          onClick={handleStartEditingMetadata}
+        >
+          Edit metadata
         </button>
       )}
     </li>
@@ -280,7 +366,7 @@ function getUpcomingCards(cards: ReviewCard[], now: Date): ReviewCard[] {
     .sort((left, right) => compareDueAt(left.dueAt, right.dueAt));
 }
 
-function getRecentHistoryEntries(cards: ReviewCard[]): ReviewHistoryEntry[] {
+export function getRecentHistoryEntries(cards: ReviewCard[]): ReviewHistoryEntry[] {
   return cards
     .flatMap((card) =>
       card.history.map((entry) => ({

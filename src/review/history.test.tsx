@@ -241,4 +241,24 @@ describe('review history', () => {
       within(refreshedHistorySection).getByRole('link', { name: '3Sum' }),
     ).toBeInTheDocument();
   });
+
+  it('derives recent history from the remaining kept card after duplicate discard', async () => {
+    const keptCard = createCardWithHistory(
+      'https://example.com/problems/two-sum/',
+      'Two Sum',
+      [{ reviewedAt: '2026-04-15T10:00:00.000Z', grade: 'Good' }],
+    );
+    const discardedCard = createCardWithHistory(
+      'https://example.com/problems/two-sum/submissions/',
+      'Two Sum Attempt',
+      [{ reviewedAt: '2026-04-15T09:00:00.000Z', grade: 'Again' }],
+    );
+
+    const { getRecentHistoryEntries } = await import('./App');
+    const entries = getRecentHistoryEntries([keptCard]);
+
+    expect(discardedCard.title).toBe('Two Sum Attempt');
+    expect(entries.map((entry) => entry.title)).toEqual(['Two Sum']);
+    expect(entries.map((entry) => entry.title)).not.toContain('Two Sum Attempt');
+  });
 });

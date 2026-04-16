@@ -47,6 +47,11 @@ function installChromeStorage(
             store.delete(key);
           }
         },
+        async set(entries: Record<string, unknown>) {
+          for (const [key, value] of Object.entries(entries)) {
+            store.set(key, value);
+          }
+        },
       },
     },
   } as typeof chrome);
@@ -249,6 +254,46 @@ describe('review page', () => {
     expect(
       within(upcomingSection).getByRole('button', { name: 'Remove 3Sum from queue' }),
     ).toBeInTheDocument();
+  });
+
+  it('shows tags on queue rows when metadata exists', async () => {
+    const dueCard = createEmptyCard('https://example.com/problem/1', 'Two Sum');
+    dueCard.dueAt = '2026-04-16T00:00:00.000Z';
+    dueCard.tags = ['Array', 'Hash Map'];
+
+    installChromeStorage({
+      [storageKeyFor(dueCard.url)]: dueCard,
+    });
+
+    render(<App />);
+
+    const dueSection = await screen.findByTestId('due-card');
+    expect(within(dueSection).getByText('Array')).toBeInTheDocument();
+    expect(within(dueSection).getByText('Hash Map')).toBeInTheDocument();
+  });
+
+  it('edits note and tags from a queue row metadata form', async () => {
+    const dueCard = createEmptyCard('https://example.com/problem/1', 'Two Sum');
+    dueCard.dueAt = '2026-04-16T00:00:00.000Z';
+    const { store } = installChromeStorage({
+      [storageKeyFor(dueCard.url)]: dueCard,
+    });
+    const user = userEvent.setup();
+
+    render(<App />);
+
+    const dueSection = await screen.findByTestId('due-card');
+    await user.click(within(dueSection).getByRole('button', { name: 'Edit metadata for Two Sum' }));
+    await user.type(within(dueSection).getByLabelText('Note for Two Sum'), 'Review prefix sums');
+    await user.type(within(dueSection).getByLabelText('Tags for Two Sum'), '#Prefix Sum#Array');
+    await user.click(within(dueSection).getByRole('button', { name: 'Save metadata for Two Sum' }));
+
+    await waitFor(() => {
+      expect(store.get(storageKeyFor(dueCard.url))).toMatchObject({
+        note: 'Review prefix sums',
+        tags: ['Prefix Sum', 'Array'],
+      });
+    });
   });
 
   it('deletes a due card after inline confirmation and keeps upcoming and history synced', async () => {
