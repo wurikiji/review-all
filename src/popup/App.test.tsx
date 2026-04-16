@@ -1,0 +1,99 @@
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { normalizeProblemUrl } from '../lib/url';
+import type { ReviewCard } from '../lib/types';
+import App from './App';
+
+const STORAGE_PREFIX = 'reviewCard:';
+const ACTIVE_TAB = {
+  id: 1,
+  url: 'https://leetcode.com/problems/two-sum/?utm_source=test#description',
+  title: 'Two Sum - LeetCode',
+};
+
+function storageKeyFor(url: string): string {
+  return `${STORAGE_PREFIX}${normalizeProblemUrl(url)}`;
+}
+
+function installChrome({
+  tabs = [ACTIVE_TAB],
+  storageEntries = {},
+}: {
+  tabs?: Array<Pick<chrome.tabs.Tab, 'id' | 'url' | 'title'>>;
+  storageEntries?: Record<string, unknown>;
+} = {}) {
+  const store = new Map<string, unknown>(Object.entries(storageEntries));
+
+  vi.stubGlobal('chrome', {
+    tabs: {
+      query: vi.fn(async () => tabs),
+    },
+    storage: {
+      local: {
+        async get(keys: string | string[] | null) {
+          if (keys === null) {
+            return Object.fromEntries(store.entries());
+          }
+
+          if (typeof keys === 'string') {
+            return { [keys]: store.get(keys) };
+          }
+
+          return Object.fromEntries(keys.map((key) => [key, store.get(key)]));
+        },
+        async set(value: Record<string, unknown>) {
+          for (const [key, entry] of Object.entries(value)) {
+            store.set(key, entry);
+          }
+        },
+      },
+    },
+  } as typeof chrome);
+
+  return { store };
+}
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('popup app', () => {
+  it('shows New state and all four FSRS buttons', async () => {
+    installChrome();
+
+    render(<App />);
+
+    expect(await screen.findByText(ACTIVE_TAB.title)).toBeInTheDocument();
+    expect(screen.getByText('New')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Again' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Hard' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Good' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Easy' })).toBeEnabled();
+  });
+
+  it('creates a card when a review button is clicked and then shows a due status', async () => {
+    const { store } = installChrome();
+    const user = userEvent.setup();
+
+    render(<App />);
+
+    await screen.findByText('New');
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+
+    await screen.findByText(/^Due (in|now)/);
+    expect(screen.getByText(/^Last reviewed:/)).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(store.get(storageKeyFor(ACTIVE_TAB.url))).toMatchObject<
+        Partial<ReviewCard>
+      >({
+        title: ACTIVE_TAB.title,
+        reviewCount: 1,
+        lastReviewedAt: expect.any(String),
+      });
+    });
+  });
+});
