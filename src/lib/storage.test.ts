@@ -209,4 +209,28 @@ describe('card store', () => {
       cardStore.getUpcomingCards(new Date('2026-04-16T12:00:00.000Z')),
     ).resolves.toEqual([upcomingCard]);
   });
+
+  it('removes a deleted upcoming card from upcoming queries', async () => {
+    const dueCard = createEmptyCard('https://example.com/problem/1', 'One');
+    dueCard.dueAt = '2026-04-16T09:00:00.000Z';
+    const upcomingCard = createEmptyCard('https://example.com/problem/2', 'Two');
+    upcomingCard.dueAt = '2026-04-16T14:00:00.000Z';
+
+    installChromeStorage({
+      [storageKeyFor(dueCard.url)]: dueCard,
+      [storageKeyFor(upcomingCard.url)]: upcomingCard,
+    });
+
+    const { createCardStore } = await import('./storage');
+    const cardStore = createCardStore();
+
+    await cardStore.deleteCard(upcomingCard.url);
+
+    await expect(
+      cardStore.getUpcomingCards(new Date('2026-04-16T12:00:00.000Z')),
+    ).resolves.toEqual([]);
+    await expect(
+      cardStore.getDueCards(new Date('2026-04-16T12:00:00.000Z')),
+    ).resolves.toEqual([dueCard]);
+  });
 });
