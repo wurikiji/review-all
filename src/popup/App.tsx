@@ -79,7 +79,6 @@ export default function App() {
         <button
           className="ghost-button"
           type="button"
-          disabled={loading}
           onClick={() => void handleOpenReviewList()}
         >
           Open Review List

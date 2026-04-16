@@ -14,6 +14,17 @@ const ACTIVE_TAB = {
   title: 'Two Sum - LeetCode',
 };
 
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+
+  return { promise, resolve, reject };
+}
+
 function storageKeyFor(url: string): string {
   return `${STORAGE_PREFIX}${normalizeProblemUrl(url)}`;
 }
@@ -21,16 +32,20 @@ function storageKeyFor(url: string): string {
 function installChrome({
   tabs = [ACTIVE_TAB],
   storageEntries = {},
+  tabsQueryImpl,
+  storageSetImpl,
 }: {
   tabs?: Array<Pick<chrome.tabs.Tab, 'id' | 'url' | 'title'>>;
   storageEntries?: Record<string, unknown>;
+  tabsQueryImpl?: () => Promise<Array<Pick<chrome.tabs.Tab, 'id' | 'url' | 'title'>>>;
+  storageSetImpl?: (value: Record<string, unknown>) => Promise<void>;
 } = {}) {
   const store = new Map<string, unknown>(Object.entries(storageEntries));
   const openOptionsPage = vi.fn(async () => {});
 
   vi.stubGlobal('chrome', {
     tabs: {
-      query: vi.fn(async () => tabs),
+      query: vi.fn(tabsQueryImpl ?? (async () => tabs)),
     },
     runtime: {
       openOptionsPage,
@@ -49,6 +64,10 @@ function installChrome({
           return Object.fromEntries(keys.map((key) => [key, store.get(key)]));
         },
         async set(value: Record<string, unknown>) {
+          if (storageSetImpl) {
+            await storageSetImpl(value);
+          }
+
           for (const [key, entry] of Object.entries(value)) {
             store.set(key, entry);
           }
@@ -78,9 +97,8 @@ describe('popup app', () => {
 
     render(<App />);
 
-    expect(await screen.findByTestId('popup-header')).toHaveClass(
-      'dashboard-header',
-    );
+    expect(await screen.findByText(ACTIVE_TAB.title)).toBeInTheDocument();
+    expect(screen.getByTestId('popup-header')).toHaveClass('dashboard-header');
     expect(screen.getByTestId('popup-summary-card')).toHaveClass('surface-card');
     expect(screen.getByTestId('popup-summary-card')).toHaveTextContent(
       ACTIVE_TAB.title,
@@ -94,6 +112,28 @@ describe('popup app', () => {
     expect(screen.getByRole('button', { name: 'Hard' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Good' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Easy' })).toBeEnabled();
+  });
+
+  it('keeps the review list button available while loading the current page', async () => {
+    const tabsQuery = createDeferred<
+      Array<Pick<chrome.tabs.Tab, 'id' | 'url' | 'title'>>
+    >();
+    const { openOptionsPage } = installChrome({
+      tabsQueryImpl: vi.fn(() => tabsQuery.promise),
+    });
+    const user = userEvent.setup();
+
+    render(<App />);
+
+    const openButton = screen.getByRole('button', { name: 'Open Review List' });
+    expect(openButton).toBeEnabled();
+
+    await user.click(openButton);
+
+    expect(openOptionsPage).toHaveBeenCalledTimes(1);
+
+    tabsQuery.resolve([ACTIVE_TAB]);
+    expect(await screen.findByText(ACTIVE_TAB.title)).toBeInTheDocument();
   });
 
   it('creates a card when a review button is clicked and then shows a due status', async () => {
@@ -117,6 +157,29 @@ describe('popup app', () => {
         lastReviewedAt: expect.any(String),
       });
     });
+  });
+
+  it('keeps the review list button available while a review submission is in flight', async () => {
+    const saveReview = createDeferred<void>();
+    const { openOptionsPage } = installChrome({
+      storageSetImpl: vi.fn(() => saveReview.promise),
+    });
+    const user = userEvent.setup();
+
+    render(<App />);
+
+    await screen.findByText(ACTIVE_TAB.title);
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+
+    const openButton = screen.getByRole('button', { name: 'Open Review List' });
+    expect(openButton).toBeEnabled();
+
+    await user.click(openButton);
+
+    expect(openOptionsPage).toHaveBeenCalledTimes(1);
+
+    saveReview.resolve();
+    await screen.findByText(/^Due (in|now)/);
   });
 
   it('opens the review list page from the popup', async () => {
