@@ -187,6 +187,27 @@ describe('popup app', () => {
     });
   });
 
+  it('disables all FSRS grade buttons after the first successful review in the popup session', async () => {
+    const { store } = installChrome();
+    const user = userEvent.setup();
+
+    render(<App />);
+
+    await screen.findByTestId('popup-status-chip');
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+
+    await screen.findByText(/^Due (in|now)/);
+    expect(screen.getByRole('button', { name: 'Again' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Hard' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Good' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Easy' })).toBeDisabled();
+    expect(store.get(storageKeyFor(ACTIVE_TAB.url))).toMatchObject<
+      Partial<ReviewCard>
+    >({
+      reviewCount: 1,
+    });
+  });
+
   it('saves note and parsed tags from the popup metadata form', async () => {
     const { store } = installChrome();
     const user = userEvent.setup();

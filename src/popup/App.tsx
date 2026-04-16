@@ -23,6 +23,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [confirmingRemoval, setConfirmingRemoval] = useState(false);
+  const [reviewLocked, setReviewLocked] = useState(false);
   const [noteInput, setNoteInput] = useState('');
   const [tagsInput, setTagsInput] = useState('');
 
@@ -39,6 +40,7 @@ export default function App() {
         if (!cancelled) {
           setPageState(state);
           setConfirmingRemoval(false);
+          setReviewLocked(false);
         }
       } catch (cause) {
         if (!cancelled) {
@@ -74,6 +76,7 @@ export default function App() {
       const state = await submitReview(grade, pageState?.normalizedUrl);
       setPageState(state);
       setConfirmingRemoval(false);
+      setReviewLocked(true);
     } catch (cause) {
       setError(getErrorMessage(cause));
     } finally {
@@ -292,7 +295,7 @@ export default function App() {
               aria-label={grade}
               className="grade-button"
               type="button"
-              disabled={loading || pageState === null}
+              disabled={loading || reviewLocked || pageState === null}
               onClick={() => void handleReview(grade)}
             >
               <span className="grade-label">{grade}</span>
