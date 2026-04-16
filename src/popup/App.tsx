@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { FsrsGrade } from '../lib/types';
+import { createCardStore } from '../lib/storage';
 import type { ActivePageState } from './popup-state';
 import { loadActivePageState, submitReview } from './popup-state';
 
@@ -10,10 +11,13 @@ const GRADES: Array<{ grade: FsrsGrade; caption: string }> = [
   { grade: 'Easy', caption: 'Strong recall' },
 ];
 
+const cardStore = createCardStore();
+
 export default function App() {
   const [pageState, setPageState] = useState<ActivePageState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [confirmingRemoval, setConfirmingRemoval] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -27,6 +31,7 @@ export default function App() {
 
         if (!cancelled) {
           setPageState(state);
+          setConfirmingRemoval(false);
         }
       } catch (cause) {
         if (!cancelled) {
@@ -54,6 +59,27 @@ export default function App() {
     try {
       const state = await submitReview(grade);
       setPageState(state);
+      setConfirmingRemoval(false);
+    } catch (cause) {
+      setError(getErrorMessage(cause));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleRemove() {
+    if (pageState === null) {
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      await cardStore.deleteCard(pageState.normalizedUrl);
+      const state = await loadActivePageState();
+      setPageState(state);
+      setConfirmingRemoval(false);
     } catch (cause) {
       setError(getErrorMessage(cause));
     } finally {
@@ -112,15 +138,51 @@ export default function App() {
                 <span className="meta-label">URL</span>
                 <span>{pageState.normalizedUrl}</span>
               </div>
-              {pageState.lastReviewedAt ? (
-                <div className="meta-row">
-                  <span className="meta-label">Last reviewed:</span>
-                  <span>{pageState.lastReviewedAt}</span>
+            {pageState.lastReviewedAt ? (
+              <div className="meta-row">
+                <span className="meta-label">Last reviewed:</span>
+                <span>{pageState.lastReviewedAt}</span>
+              </div>
+            ) : null}
+          </div>
+          {pageState.status !== 'New' ? (
+            confirmingRemoval ? (
+              <div className="stack">
+                <p className="message" data-tone="error">
+                  Remove this page permanently?
+                </p>
+                <div className="button-row">
+                  <button
+                    className="ghost-button"
+                    type="button"
+                    disabled={loading}
+                    onClick={() => setConfirmingRemoval(false)}
+                  >
+                    Cancel remove
+                  </button>
+                  <button
+                    className="ghost-button"
+                    type="button"
+                    disabled={loading}
+                    onClick={() => void handleRemove()}
+                  >
+                    Confirm remove
+                  </button>
                 </div>
-              ) : null}
-            </div>
-          </>
-        ) : null}
+              </div>
+            ) : (
+              <button
+                className="ghost-button"
+                type="button"
+                disabled={loading}
+                onClick={() => setConfirmingRemoval(true)}
+              >
+                Remove from queue
+              </button>
+            )
+          ) : null}
+        </>
+      ) : null}
       </section>
 
       <section

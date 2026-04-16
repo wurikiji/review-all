@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createEmptyCard } from '../lib/fsrs';
 import { normalizeProblemUrl } from '../lib/url';
 import type { ReviewCard } from '../lib/types';
 import App from './App';
@@ -23,6 +24,19 @@ function createDeferred<T>() {
   });
 
   return { promise, resolve, reject };
+}
+
+function createSavedPopupCard(): ReviewCard {
+  const card = {
+    ...createEmptyCard(ACTIVE_TAB.url, ACTIVE_TAB.title),
+    dueAt: '2026-04-18T00:00:00.000Z',
+    lastReviewedAt: '2026-04-17T00:00:00.000Z',
+    reviewCount: 1,
+    stability: 3.1,
+    difficulty: 5.6,
+  };
+
+  return card;
 }
 
 function storageKeyFor(url: string): string {
@@ -72,6 +86,13 @@ function installChrome({
             store.set(key, entry);
           }
         },
+        async remove(keys: string | string[]) {
+          const allKeys = Array.isArray(keys) ? keys : [keys];
+
+          for (const key of allKeys) {
+            store.delete(key);
+          }
+        },
       },
     },
   } as typeof chrome);
@@ -112,6 +133,9 @@ describe('popup app', () => {
     expect(screen.getByRole('button', { name: 'Hard' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Good' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Easy' })).toBeEnabled();
+    expect(
+      screen.queryByRole('button', { name: 'Remove from queue' }),
+    ).not.toBeInTheDocument();
   });
 
   it('keeps the review list button available while loading the current page', async () => {
@@ -192,6 +216,59 @@ describe('popup app', () => {
     await user.click(screen.getByRole('button', { name: 'Open Review List' }));
 
     expect(openOptionsPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a remove action for a saved page and deletes it after confirmation', async () => {
+    const savedCard = createSavedPopupCard();
+    const { store } = installChrome({
+      storageEntries: {
+        [storageKeyFor(savedCard.url)]: savedCard,
+      },
+    });
+    const user = userEvent.setup();
+
+    render(<App />);
+
+    await screen.findByText(ACTIVE_TAB.title);
+    await user.click(screen.getByRole('button', { name: 'Remove from queue' }));
+
+    expect(
+      screen.getByText('Remove this page permanently?'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Confirm remove' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Cancel remove' }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Confirm remove' }));
+
+    await waitFor(() => {
+      expect(store.has(storageKeyFor(savedCard.url))).toBe(false);
+    });
+    expect(screen.getByTestId('popup-status-chip')).toHaveTextContent('New');
+  });
+
+  it('cancels popup removal without deleting the saved page', async () => {
+    const savedCard = createSavedPopupCard();
+    const { store } = installChrome({
+      storageEntries: {
+        [storageKeyFor(savedCard.url)]: savedCard,
+      },
+    });
+    const user = userEvent.setup();
+
+    render(<App />);
+
+    await screen.findByText(ACTIVE_TAB.title);
+    await user.click(screen.getByRole('button', { name: 'Remove from queue' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel remove' }));
+
+    expect(
+      screen.queryByText('Remove this page permanently?'),
+    ).not.toBeInTheDocument();
+    expect(store.has(storageKeyFor(savedCard.url))).toBe(true);
   });
 
   it('still shows the review list button when the active page cannot be reviewed', async () => {
