@@ -12,6 +12,7 @@ export default function App() {
   const [historyEntries, setHistoryEntries] = useState<ReviewHistoryEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -49,7 +50,18 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadToken]);
+
+  async function handleRemove(url: string) {
+    setError(null);
+
+    try {
+      await cardStore.deleteCard(url);
+      setReloadToken((value) => value + 1);
+    } catch (cause) {
+      setError(getErrorMessage(cause));
+    }
+  }
 
   return (
     <main className="shell stack review-layout">
@@ -67,12 +79,14 @@ export default function App() {
         testId="due-card"
         cards={dueCards}
         isReady={!loading && !error}
+        onRemove={handleRemove}
       />
       <QueueSection
         title="Upcoming"
         testId="upcoming-card"
         cards={upcomingCards}
         isReady={!loading && !error}
+        onRemove={handleRemove}
       />
       {!loading && !error ? (
         <>
@@ -88,11 +102,13 @@ function QueueSection({
   testId,
   cards,
   isReady,
+  onRemove,
 }: {
   title: string;
   testId: string;
   cards: ReviewCard[];
   isReady: boolean;
+  onRemove: (url: string) => Promise<void>;
 }) {
   return (
     <section
@@ -108,28 +124,80 @@ function QueueSection({
       ) : (
         <ul className="queue-list">
           {cards.map((card) => (
-            <li key={card.url} className="queue-row">
-              <a
-                className="queue-link"
-                href={card.url}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {card.title}
-              </a>
-              {card.dueAt ? (
-                <>
-                  {' '}
-                  <span className="queue-meta">
-                    {formatDueStatus(new Date(card.dueAt).getTime())}
-                  </span>
-                </>
-              ) : null}
-            </li>
+            <QueueRow key={card.url} card={card} onRemove={onRemove} />
           ))}
         </ul>
       )}
     </section>
+  );
+}
+
+function QueueRow({
+  card,
+  onRemove,
+}: {
+  card: ReviewCard;
+  onRemove: (url: string) => Promise<void>;
+}) {
+  const [isConfirmingRemove, setIsConfirmingRemove] = useState(false);
+  const [isRemoving, setIsRemoving] = useState(false);
+
+  async function handleConfirmRemove() {
+    setIsRemoving(true);
+
+    try {
+      await onRemove(card.url);
+    } finally {
+      setIsRemoving(false);
+    }
+  }
+
+  return (
+    <li className="queue-row">
+      <div>
+        <a
+          className="queue-link"
+          href={card.url}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {card.title}
+        </a>
+        <div>{card.url}</div>
+        {card.dueAt ? (
+          <span className="queue-meta">
+            {formatDueStatus(new Date(card.dueAt).getTime())}
+          </span>
+        ) : null}
+      </div>
+      {isConfirmingRemove ? (
+        <div>
+          <p className="message" data-tone="error">
+            Remove this page permanently?
+          </p>
+          <div>
+            <button type="button" onClick={handleConfirmRemove} disabled={isRemoving}>
+              Confirm remove
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsConfirmingRemove(false)}
+              disabled={isRemoving}
+            >
+              Cancel remove
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          aria-label={`Remove ${card.title} from queue`}
+          onClick={() => setIsConfirmingRemove(true)}
+        >
+          Remove
+        </button>
+      )}
+    </li>
   );
 }
 

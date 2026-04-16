@@ -1,8 +1,10 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyCard } from '../lib/fsrs';
 import { normalizeProblemUrl } from '../lib/url';
 import App from './App';
+import type { ReviewCard } from '../lib/types';
 
 const STORAGE_PREFIX = 'reviewCard:';
 
@@ -38,9 +40,40 @@ function installChromeStorage(
 
           return Object.fromEntries(keys.map((key) => [key, store.get(key)]));
         },
+        async remove(keys: string | string[]) {
+          const allKeys = Array.isArray(keys) ? keys : [keys];
+
+          for (const key of allKeys) {
+            store.delete(key);
+          }
+        },
       },
     },
   } as typeof chrome);
+
+  return { store };
+}
+
+function createCardWithHistory(
+  url: string,
+  title: string,
+  reviewedAt: string,
+): ReviewCard {
+  const card = createEmptyCard(url, title);
+  card.lastReviewedAt = reviewedAt;
+  card.reviewCount = 1;
+  card.history = [
+    {
+      reviewedAt,
+      grade: 'Good',
+      dueAt: '2026-04-18T00:00:00.000Z',
+      stability: 2.3,
+      difficulty: 5.4,
+      reviewKind: 'inter-day',
+    },
+  ];
+
+  return card;
 }
 
 afterEach(() => {
@@ -151,7 +184,16 @@ describe('review page', () => {
       within(dueCardSection).getByRole('link', { name: 'Two Sum' }),
     ).toHaveAttribute('target', '_blank');
     expect(
-      within(dueCardSection).queryByRole('button'),
+      within(dueCardSection).queryByRole('button', { name: 'Again' }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dueCardSection).queryByRole('button', { name: 'Hard' }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dueCardSection).queryByRole('button', { name: 'Good' }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dueCardSection).queryByRole('button', { name: 'Easy' }),
     ).not.toBeInTheDocument();
 
     expect(within(upcomingCardSection).getAllByRole('listitem')).toHaveLength(1);
@@ -159,8 +201,136 @@ describe('review page', () => {
       within(upcomingCardSection).getByRole('link', { name: '3Sum' }),
     ).toHaveAttribute('target', '_blank');
     expect(
-      within(upcomingCardSection).queryByRole('button'),
+      within(upcomingCardSection).queryByRole('button', { name: 'Again' }),
     ).not.toBeInTheDocument();
+    expect(
+      within(upcomingCardSection).queryByRole('button', { name: 'Hard' }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(upcomingCardSection).queryByRole('button', { name: 'Good' }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(upcomingCardSection).queryByRole('button', { name: 'Easy' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows normalized addresses and remove controls for due and upcoming rows', async () => {
+    const dueCard = createEmptyCard(
+      'https://leetcode.com/problems/two-sum/?envType=test#notes',
+      'Two Sum',
+    );
+    dueCard.dueAt = '2026-04-16T00:00:00.000Z';
+
+    const upcomingCard = createEmptyCard(
+      'https://leetcode.com/problems/3sum/?envType=test#notes',
+      '3Sum',
+    );
+    upcomingCard.dueAt = '2999-04-18T00:00:00.000Z';
+
+    installChromeStorage({
+      [storageKeyFor(dueCard.url)]: dueCard,
+      [storageKeyFor(upcomingCard.url)]: upcomingCard,
+    });
+
+    render(<App />);
+
+    const dueSection = await screen.findByTestId('due-card');
+    const upcomingSection = screen.getByTestId('upcoming-card');
+
+    expect(
+      within(dueSection).getByText(normalizeProblemUrl(dueCard.url)),
+    ).toBeInTheDocument();
+    expect(
+      within(dueSection).getByRole('button', { name: 'Remove Two Sum from queue' }),
+    ).toBeInTheDocument();
+    expect(
+      within(upcomingSection).getByText(normalizeProblemUrl(upcomingCard.url)),
+    ).toBeInTheDocument();
+    expect(
+      within(upcomingSection).getByRole('button', { name: 'Remove 3Sum from queue' }),
+    ).toBeInTheDocument();
+  });
+
+  it('deletes a due card after inline confirmation and keeps upcoming and history synced', async () => {
+    const dueCard = createCardWithHistory(
+      'https://leetcode.com/problems/two-sum/',
+      'Two Sum',
+      '2026-04-15T09:00:00.000Z',
+    );
+    dueCard.dueAt = '2026-04-16T00:00:00.000Z';
+
+    const upcomingCard = createCardWithHistory(
+      'https://leetcode.com/problems/3sum/',
+      '3Sum',
+      '2026-04-15T10:00:00.000Z',
+    );
+    upcomingCard.dueAt = '2999-04-18T00:00:00.000Z';
+
+    const { store } = installChromeStorage({
+      [storageKeyFor(dueCard.url)]: dueCard,
+      [storageKeyFor(upcomingCard.url)]: upcomingCard,
+    });
+    const user = userEvent.setup();
+
+    render(<App />);
+
+    const dueSection = await screen.findByTestId('due-card');
+    const upcomingSection = screen.getByTestId('upcoming-card');
+    const historySection = screen.getByTestId('history-card');
+
+    await user.click(
+      within(dueSection).getByRole('button', { name: 'Remove Two Sum from queue' }),
+    );
+    expect(
+      within(dueSection).getByText('Remove this page permanently?'),
+    ).toBeInTheDocument();
+
+    await user.click(within(dueSection).getByRole('button', { name: 'Confirm remove' }));
+
+    await waitFor(() => {
+      expect(store.has(storageKeyFor(dueCard.url))).toBe(false);
+    });
+    const refreshedHistorySection = screen.getByTestId('history-card');
+
+    expect(
+      within(dueSection).queryByRole('link', { name: 'Two Sum' }),
+    ).not.toBeInTheDocument();
+    expect(within(dueSection).getByText('No cards.')).toBeInTheDocument();
+    expect(within(upcomingSection).getByRole('link', { name: '3Sum' })).toBeInTheDocument();
+    expect(
+      within(refreshedHistorySection).queryByRole('link', { name: 'Two Sum' }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(refreshedHistorySection).getByRole('link', { name: '3Sum' }),
+    ).toBeInTheDocument();
+  });
+
+  it('cancels row-local removal without deleting the due card', async () => {
+    const dueCard = createEmptyCard(
+      'https://leetcode.com/problems/two-sum/',
+      'Two Sum',
+    );
+    dueCard.dueAt = '2026-04-16T00:00:00.000Z';
+
+    const { store } = installChromeStorage({
+      [storageKeyFor(dueCard.url)]: dueCard,
+    });
+    const user = userEvent.setup();
+
+    render(<App />);
+
+    const dueSection = await screen.findByTestId('due-card');
+
+    await user.click(
+      within(dueSection).getByRole('button', { name: 'Remove Two Sum from queue' }),
+    );
+    await user.click(within(dueSection).getByRole('button', { name: 'Cancel remove' }));
+
+    expect(
+      within(dueSection).queryByText('Remove this page permanently?'),
+    ).not.toBeInTheDocument();
+    expect(within(dueSection).getByRole('link', { name: 'Two Sum' })).toBeInTheDocument();
+    expect(store.has(storageKeyFor(dueCard.url))).toBe(true);
   });
 
   it('does not show empty-state text while the queue is loading', () => {
