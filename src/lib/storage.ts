@@ -47,12 +47,28 @@ export function createCardStore() {
 
     async saveCard(card: ReviewCard): Promise<void> {
       const normalizedUrl = normalizeProblemUrl(card.url);
+      const canonicalKey = storageKeyFor(normalizedUrl);
+      const result = await chrome.storage.local.get(null);
+      const duplicateKeys = Object.entries(result)
+        .filter(
+          ([key, value]) =>
+            key !== canonicalKey &&
+            key.startsWith(STORAGE_PREFIX) &&
+            isReviewCard(value) &&
+            normalizeProblemUrl(value.url) === normalizedUrl,
+        )
+        .map(([key]) => key);
+
       await chrome.storage.local.set({
-        [storageKeyFor(normalizedUrl)]: withMetadataDefaults({
+        [canonicalKey]: withMetadataDefaults({
           ...card,
           url: normalizedUrl,
         }),
       });
+
+      if (duplicateKeys.length) {
+        await chrome.storage.local.remove(duplicateKeys);
+      }
     },
 
     async deleteCard(url: string): Promise<void> {
