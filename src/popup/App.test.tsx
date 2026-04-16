@@ -1,5 +1,7 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { normalizeProblemUrl } from '../lib/url';
 import type { ReviewCard } from '../lib/types';
@@ -65,6 +67,12 @@ afterEach(() => {
 });
 
 describe('popup app', () => {
+  it('defines stack as a layout utility in shared styles', () => {
+    const styles = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8');
+
+    expect(styles).toMatch(/\.stack\s*\{[^}]*display:\s*grid;/s);
+  });
+
   it('shows New state and all four FSRS buttons', async () => {
     installChrome();
 
