@@ -41,13 +41,11 @@ export function isSamePagePrefixCandidate(
     return false;
   }
 
-  const leftSegments = getComparablePathSegments(left.pathname);
-  const rightSegments = getComparablePathSegments(right.pathname);
+  if (left.pathname !== right.pathname) {
+    return false;
+  }
 
-  return (
-    isPrefixSegments(leftSegments, rightSegments) ||
-    isPrefixSegments(rightSegments, leftSegments)
-  );
+  return left.search === right.search;
 }
 
 function canonicalizeLeetCodeProblemUrl(url: URL): void {
@@ -64,8 +62,4 @@ function canonicalizeLeetCodeProblemUrl(url: URL): void {
 
 function getComparablePathSegments(pathname: string): string[] {
   return pathname.split('/').filter(Boolean);
-}
-
-function isPrefixSegments(left: string[], right: string[]): boolean {
-  return left.length <= right.length && left.every((segment, index) => segment === right[index]);
 }

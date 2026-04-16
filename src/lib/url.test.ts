@@ -30,11 +30,11 @@ describe('normalizeProblemUrl', () => {
     ).toBe('https://leetcode.com/problems/two-sum/?envType=study-plan-v2');
   });
 
-  it('treats matching origin plus path segments as same-page prefix candidates', () => {
+  it('treats identical URLs as same-page prefix candidates', () => {
     expect(
       isSamePagePrefixCandidate(
         'https://example.com/problems/two-sum/',
-        'https://example.com/problems/two-sum/submissions/',
+        'https://example.com/problems/two-sum/',
       ),
     ).toBe(true);
   });
@@ -44,6 +44,24 @@ describe('normalizeProblemUrl', () => {
       isSamePagePrefixCandidate(
         'https://example.com/problems/two-sum/',
         'https://example.com/problems/two-sum-ii/',
+      ),
+    ).toBe(false);
+  });
+
+  it('rejects differing query params on the same path', () => {
+    expect(
+      isSamePagePrefixCandidate(
+        'https://example.com/search?q=a',
+        'https://example.com/search?q=b',
+      ),
+    ).toBe(false);
+  });
+
+  it('rejects parent-path versus child-path pages', () => {
+    expect(
+      isSamePagePrefixCandidate(
+        'https://example.com/problems/',
+        'https://example.com/problems/two-sum/',
       ),
     ).toBe(false);
   });
