@@ -4,6 +4,7 @@ import { formatDueStatus } from '../lib/time';
 import type { FsrsGrade, ReviewCard } from '../lib/types';
 
 const cardStore = createCardStore();
+const RECENT_HISTORY_LIMIT = 20;
 
 export default function App() {
   const [dueCards, setDueCards] = useState<ReviewCard[]>([]);
@@ -20,16 +21,17 @@ export default function App() {
       setError(null);
 
       try {
-        const [due, upcoming, allCards] = await Promise.all([
-          cardStore.getDueCards(),
-          cardStore.getUpcomingCards(),
-          cardStore.getAllCards(),
-        ]);
+        const now = new Date();
+        const allCards = Object.values(await cardStore.getAllCards());
+        const { dueCards, upcomingCards, historyEntries } = getReviewSections(
+          allCards,
+          now,
+        );
 
         if (!cancelled) {
-          setDueCards(due);
-          setUpcomingCards(upcoming);
-          setHistoryEntries(getRecentHistoryEntries(Object.values(allCards)));
+          setDueCards(dueCards);
+          setUpcomingCards(upcomingCards);
+          setHistoryEntries(historyEntries);
         }
       } catch (cause) {
         if (!cancelled) {
@@ -147,6 +149,30 @@ interface ReviewHistoryEntry {
   reviewedAt: string;
 }
 
+function getReviewSections(cards: ReviewCard[], now: Date): {
+  dueCards: ReviewCard[];
+  upcomingCards: ReviewCard[];
+  historyEntries: ReviewHistoryEntry[];
+} {
+  return {
+    dueCards: getDueCards(cards, now),
+    upcomingCards: getUpcomingCards(cards, now),
+    historyEntries: getRecentHistoryEntries(cards),
+  };
+}
+
+function getDueCards(cards: ReviewCard[], now: Date): ReviewCard[] {
+  return cards
+    .filter((card) => card.dueAt !== null && new Date(card.dueAt) <= now)
+    .sort((left, right) => compareDueAt(left.dueAt, right.dueAt));
+}
+
+function getUpcomingCards(cards: ReviewCard[], now: Date): ReviewCard[] {
+  return cards
+    .filter((card) => card.dueAt !== null && new Date(card.dueAt) > now)
+    .sort((left, right) => compareDueAt(left.dueAt, right.dueAt));
+}
+
 function getRecentHistoryEntries(cards: ReviewCard[]): ReviewHistoryEntry[] {
   return cards
     .flatMap((card) =>
@@ -160,5 +186,13 @@ function getRecentHistoryEntries(cards: ReviewCard[]): ReviewHistoryEntry[] {
     .sort(
       (left, right) =>
         new Date(right.reviewedAt).getTime() - new Date(left.reviewedAt).getTime(),
-    );
+    )
+    .slice(0, RECENT_HISTORY_LIMIT);
+}
+
+function compareDueAt(left: string | null, right: string | null): number {
+  const leftTime = left ? new Date(left).getTime() : Number.POSITIVE_INFINITY;
+  const rightTime = right ? new Date(right).getTime() : Number.POSITIVE_INFINITY;
+
+  return leftTime - rightTime;
 }

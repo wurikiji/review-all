@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyCard } from '../lib/fsrs';
 import { normalizeProblemUrl } from '../lib/url';
 import App from './App';
+import type { FsrsGrade, ReviewCard, ReviewKind } from '../lib/types';
 
 const STORAGE_PREFIX = 'reviewCard:';
 
@@ -10,13 +11,24 @@ function storageKeyFor(url: string): string {
   return `${STORAGE_PREFIX}${normalizeProblemUrl(url)}`;
 }
 
-function installChromeStorage(initialEntries: Record<string, unknown> = {}) {
+function installChromeStorage(
+  initialEntries: Record<string, unknown> = {},
+  {
+    get,
+  }: {
+    get?: (keys: string | string[] | null) => Promise<Record<string, unknown>>;
+  } = {},
+) {
   const store = new Map<string, unknown>(Object.entries(initialEntries));
 
   vi.stubGlobal('chrome', {
     storage: {
       local: {
         async get(keys: string | string[] | null) {
+          if (get) {
+            return get(keys);
+          }
+
           if (keys === null) {
             return Object.fromEntries(store.entries());
           }
@@ -32,30 +44,90 @@ function installChromeStorage(initialEntries: Record<string, unknown> = {}) {
   } as typeof chrome);
 }
 
+function createCardWithHistory(
+  url: string,
+  title: string,
+  history: Array<{
+    reviewedAt: string;
+    grade: FsrsGrade;
+    reviewKind?: ReviewKind;
+  }>,
+): ReviewCard {
+  const card = createEmptyCard(url, title);
+  card.history = history.map((entry) => ({
+    reviewedAt: entry.reviewedAt,
+    grade: entry.grade,
+    dueAt: '2026-04-18T00:00:00.000Z',
+    stability: 2.3,
+    difficulty: 5.4,
+    reviewKind: entry.reviewKind ?? 'inter-day',
+  }));
+  return card;
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 
 describe('review history', () => {
-  it('renders recent history when saved cards have history entries', async () => {
-    const reviewedCard = createEmptyCard(
+  it('derives review sections from a single storage snapshot', async () => {
+    const dueCard = createCardWithHistory(
       'https://leetcode.com/problems/two-sum/',
       'Two Sum',
+      [{ reviewedAt: '2026-04-15T09:00:00.000Z', grade: 'Good' }],
     );
-    reviewedCard.history = [
-      {
-        reviewedAt: '2026-04-15T12:30:00.000Z',
-        grade: 'Good',
-        dueAt: '2026-04-18T12:30:00.000Z',
-        stability: 2.3,
-        difficulty: 5.4,
-        reviewKind: 'inter-day',
-      },
-    ];
+    dueCard.dueAt = '2026-04-16T00:00:00.000Z';
+
+    const upcomingCard = createCardWithHistory(
+      'https://leetcode.com/problems/3sum/',
+      '3Sum',
+      [{ reviewedAt: '2026-04-15T10:00:00.000Z', grade: 'Easy' }],
+    );
+    upcomingCard.dueAt = '2999-04-18T00:00:00.000Z';
+
+    const get = vi.fn(async (keys: string | string[] | null) => {
+      expect(keys).toBeNull();
+      return {
+        [storageKeyFor(dueCard.url)]: dueCard,
+        [storageKeyFor(upcomingCard.url)]: upcomingCard,
+      };
+    });
+
+    installChromeStorage({}, { get });
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Due' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Upcoming' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Recent History' }),
+    ).toBeInTheDocument();
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders recent history in most-recent-first order and caps it at 20 rows', async () => {
+    const alpha = createCardWithHistory(
+      'https://leetcode.com/problems/two-sum/',
+      'Two Sum',
+      Array.from({ length: 11 }, (_, index) => ({
+        reviewedAt: `2026-04-${String(index + 1).padStart(2, '0')}T12:00:00.000Z`,
+        grade: index % 2 === 0 ? 'Good' : 'Hard',
+      })),
+    );
+
+    const beta = createCardWithHistory(
+      'https://leetcode.com/problems/3sum/',
+      '3Sum',
+      Array.from({ length: 11 }, (_, index) => ({
+        reviewedAt: `2026-04-${String(index + 12).padStart(2, '0')}T12:00:00.000Z`,
+        grade: index % 2 === 0 ? 'Easy' : 'Again',
+      })),
+    );
 
     installChromeStorage({
-      [storageKeyFor(reviewedCard.url)]: reviewedCard,
+      [storageKeyFor(alpha.url)]: alpha,
+      [storageKeyFor(beta.url)]: beta,
     });
 
     render(<App />);
@@ -66,14 +138,33 @@ describe('review history', () => {
     const historySection = historyHeading.closest('section');
 
     expect(historySection).not.toBeNull();
+
+    const rows = within(historySection as HTMLElement).getAllByRole('row');
+    expect(rows).toHaveLength(21);
+
     expect(
-      within(historySection as HTMLElement).getByRole('link', { name: 'Two Sum' }),
-    ).toHaveAttribute('href', normalizeProblemUrl(reviewedCard.url));
+      within(rows[1] as HTMLElement).getByRole('link', { name: '3Sum' }),
+    ).toHaveAttribute('href', normalizeProblemUrl(beta.url));
+    expect(within(rows[1] as HTMLElement).getByText('Easy')).toBeInTheDocument();
     expect(
-      within(historySection as HTMLElement).getByText('Good'),
+      within(rows[1] as HTMLElement).getByText('2026-04-22T12:00:00.000Z'),
+    ).toBeInTheDocument();
+
+    expect(
+      within(rows[20] as HTMLElement).getByRole('link', { name: 'Two Sum' }),
+    ).toHaveAttribute('href', normalizeProblemUrl(alpha.url));
+    expect(
+      within(rows[20] as HTMLElement).getByText('Good'),
     ).toBeInTheDocument();
     expect(
-      within(historySection as HTMLElement).getByText('2026-04-15T12:30:00.000Z'),
+      within(rows[20] as HTMLElement).getByText('2026-04-03T12:00:00.000Z'),
     ).toBeInTheDocument();
+
+    expect(
+      within(historySection as HTMLElement).queryByText('2026-04-02T12:00:00.000Z'),
+    ).not.toBeInTheDocument();
+    expect(
+      within(historySection as HTMLElement).queryByText('2026-04-01T12:00:00.000Z'),
+    ).not.toBeInTheDocument();
   });
 });
