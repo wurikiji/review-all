@@ -255,10 +255,15 @@ describe('review history', () => {
     );
 
     const { getRecentHistoryEntries } = await import('./App');
-    const entries = getRecentHistoryEntries([keptCard]);
+    const entriesBeforeDiscard = getRecentHistoryEntries([keptCard, discardedCard]);
+    const entriesAfterDiscard = getRecentHistoryEntries([keptCard]);
 
     expect(discardedCard.title).toBe('Two Sum Attempt');
-    expect(entries.map((entry) => entry.title)).toEqual(['Two Sum']);
-    expect(entries.map((entry) => entry.title)).not.toContain('Two Sum Attempt');
+    expect(entriesBeforeDiscard.map((entry) => entry.title)).toEqual([
+      'Two Sum',
+      'Two Sum Attempt',
+    ]);
+    expect(entriesAfterDiscard.map((entry) => entry.title)).toEqual(['Two Sum']);
+    expect(entriesAfterDiscard.map((entry) => entry.title)).not.toContain('Two Sum Attempt');
   });
 });

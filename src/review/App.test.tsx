@@ -16,8 +16,10 @@ function installChromeStorage(
   initialEntries: Record<string, unknown> = {},
   {
     get,
+    set,
   }: {
     get?: (keys: string | string[] | null) => Promise<Record<string, unknown>>;
+    set?: (entries: Record<string, unknown>) => Promise<void>;
   } = {},
 ) {
   const store = new Map<string, unknown>(Object.entries(initialEntries));
@@ -48,6 +50,10 @@ function installChromeStorage(
           }
         },
         async set(entries: Record<string, unknown>) {
+          if (set) {
+            return set(entries);
+          }
+
           for (const [key, value] of Object.entries(entries)) {
             store.set(key, value);
           }
@@ -294,6 +300,37 @@ describe('review page', () => {
         tags: ['Prefix Sum', 'Array'],
       });
     });
+    await waitFor(() => {
+      expect(within(dueSection).getByText('Prefix Sum')).toBeInTheDocument();
+      expect(within(dueSection).getByText('Array')).toBeInTheDocument();
+    });
+    expect(
+      within(dueSection).queryByRole('button', { name: 'Save metadata for Two Sum' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows a page-level error when saving metadata fails', async () => {
+    const dueCard = createEmptyCard('https://example.com/problem/1', 'Two Sum');
+    dueCard.dueAt = '2026-04-16T00:00:00.000Z';
+    const set = vi.fn(async () => {
+      throw new Error('Storage unavailable');
+    });
+    const user = userEvent.setup();
+
+    installChromeStorage({
+      [storageKeyFor(dueCard.url)]: dueCard,
+    }, { set });
+
+    render(<App />);
+
+    const dueSection = await screen.findByTestId('due-card');
+    await user.click(within(dueSection).getByRole('button', { name: 'Edit metadata for Two Sum' }));
+    await user.type(within(dueSection).getByLabelText('Note for Two Sum'), 'Review prefix sums');
+    await user.click(within(dueSection).getByRole('button', { name: 'Save metadata for Two Sum' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Storage unavailable');
+    expect(within(dueSection).queryByRole('listitem')).not.toBeInTheDocument();
+    expect(set).toHaveBeenCalledTimes(1);
   });
 
   it('deletes a due card after inline confirmation and keeps upcoming and history synced', async () => {

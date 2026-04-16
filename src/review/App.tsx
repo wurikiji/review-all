@@ -81,6 +81,7 @@ export default function App() {
         testId="due-card"
         cards={dueCards}
         isReady={!loading && !error}
+        onError={setError}
         onReload={loadQueue}
         onRemove={handleRemove}
       />
@@ -89,6 +90,7 @@ export default function App() {
         testId="upcoming-card"
         cards={upcomingCards}
         isReady={!loading && !error}
+        onError={setError}
         onReload={loadQueue}
         onRemove={handleRemove}
       />
@@ -106,6 +108,7 @@ function QueueSection({
   testId,
   cards,
   isReady,
+  onError,
   onReload,
   onRemove,
 }: {
@@ -113,6 +116,7 @@ function QueueSection({
   testId: string;
   cards: ReviewCard[];
   isReady: boolean;
+  onError: (message: string | null) => void;
   onReload: () => Promise<void>;
   onRemove: (url: string) => Promise<void>;
 }) {
@@ -130,7 +134,13 @@ function QueueSection({
       ) : (
         <ul className="queue-list">
           {cards.map((card) => (
-            <QueueRow key={card.url} card={card} onReload={onReload} onRemove={onRemove} />
+            <QueueRow
+              key={card.url}
+              card={card}
+              onError={onError}
+              onReload={onReload}
+              onRemove={onRemove}
+            />
           ))}
         </ul>
       )}
@@ -140,10 +150,12 @@ function QueueSection({
 
 function QueueRow({
   card,
+  onError,
   onReload,
   onRemove,
 }: {
   card: ReviewCard;
+  onError: (message: string | null) => void;
   onReload: () => Promise<void>;
   onRemove: (url: string) => Promise<void>;
 }) {
@@ -177,6 +189,7 @@ function QueueRow({
 
   async function handleSaveMetadata() {
     setIsRemoving(true);
+    onError(null);
 
     try {
       await cardStore.saveCard({
@@ -187,6 +200,8 @@ function QueueRow({
       });
       await onReload();
       setIsEditingMetadata(false);
+    } catch (cause) {
+      onError(getErrorMessage(cause));
     } finally {
       setIsRemoving(false);
     }
