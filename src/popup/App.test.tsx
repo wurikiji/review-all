@@ -24,10 +24,14 @@ function installChrome({
   storageEntries?: Record<string, unknown>;
 } = {}) {
   const store = new Map<string, unknown>(Object.entries(storageEntries));
+  const openOptionsPage = vi.fn(async () => {});
 
   vi.stubGlobal('chrome', {
     tabs: {
       query: vi.fn(async () => tabs),
+    },
+    runtime: {
+      openOptionsPage,
     },
     storage: {
       local: {
@@ -51,7 +55,7 @@ function installChrome({
     },
   } as typeof chrome);
 
-  return { store };
+  return { store, openOptionsPage };
 }
 
 afterEach(() => {
@@ -95,5 +99,17 @@ describe('popup app', () => {
         lastReviewedAt: expect.any(String),
       });
     });
+  });
+
+  it('opens the review list page from the popup', async () => {
+    const { openOptionsPage } = installChrome();
+    const user = userEvent.setup();
+
+    render(<App />);
+
+    await screen.findByText(ACTIVE_TAB.title);
+    await user.click(screen.getByRole('button', { name: 'Open Review List' }));
+
+    expect(openOptionsPage).toHaveBeenCalledTimes(1);
   });
 });

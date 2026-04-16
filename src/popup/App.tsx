@@ -55,6 +55,14 @@ export default function App() {
     }
   }
 
+  async function handleOpenReviewList() {
+    try {
+      await chrome.runtime.openOptionsPage();
+    } catch (cause) {
+      setError(getErrorMessage(cause));
+    }
+  }
+
   return (
     <main className="shell">
       <h1>LC FSRS</h1>
@@ -79,6 +87,11 @@ export default function App() {
               </button>
             ))}
           </div>
+          <p>
+            <button type="button" disabled={loading} onClick={() => void handleOpenReviewList()}>
+              Open Review List
+            </button>
+          </p>
         </>
       ) : null}
     </main>
