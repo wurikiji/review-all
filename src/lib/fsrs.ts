@@ -102,7 +102,7 @@ function requireReviewState(card: ReviewCard): {
   stability: number;
   difficulty: number;
 } {
-  if (card.stability === null || card.difficulty === null) {
+  if (card.stability == null || card.difficulty == null) {
     throw new Error('Reviewed card is missing FSRS stability or difficulty');
   }
 

@@ -75,4 +75,23 @@ describe('FSRS scheduler', () => {
       applyFsrsReview(card, 'Good', new Date('2026-04-17T10:01:00.000Z')),
     ).toThrow('Reviewed card is missing FSRS stability or difficulty');
   });
+
+  it('rejects reviewed cards with undefined or absent scheduler values', () => {
+    const malformedCard = {
+      ...createEmptyCard('https://example.com/problem/1', 'Two Sum'),
+      lastReviewedAt: '2026-04-16T10:00:00.000Z',
+      reviewCount: 1,
+      difficulty: undefined,
+    } as unknown as Parameters<typeof applyFsrsReview>[0];
+
+    delete (malformedCard as Record<string, unknown>).stability;
+
+    expect(() =>
+      applyFsrsReview(
+        malformedCard,
+        'Good',
+        new Date('2026-04-17T10:01:00.000Z'),
+      ),
+    ).toThrow('Reviewed card is missing FSRS stability or difficulty');
+  });
 });
