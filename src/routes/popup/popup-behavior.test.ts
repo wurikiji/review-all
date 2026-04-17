@@ -1,14 +1,10 @@
-import { readFile, rm, writeFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
-import { dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { screen, waitFor } from '@testing-library/svelte';
+import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { compile } from 'svelte/compiler';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyCard } from '../../lib/fsrs';
-import { normalizeProblemUrl } from '../../lib/url';
 import type { ReviewCard } from '../../lib/types';
+import { normalizeProblemUrl } from '../../lib/url';
+import PopupPage from './+page.svelte';
 
 const STORAGE_PREFIX = 'reviewCard:';
 const ACTIVE_TAB = {
@@ -17,19 +13,7 @@ const ACTIVE_TAB = {
   title: 'Two Sum - LeetCode',
 };
 
-let mountedComponent: object | undefined;
-let mountTarget: HTMLDivElement | undefined;
-
-afterEach(async () => {
-  if (mountedComponent) {
-    const { flushSync, unmount } = await loadSvelteClientRuntime();
-
-    flushSync(() => unmount(mountedComponent!));
-    mountedComponent = undefined;
-  }
-
-  mountTarget?.remove();
-  mountTarget = undefined;
+afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -38,7 +22,7 @@ describe('popup route', () => {
   it('shows New state and all four FSRS buttons', async () => {
     installChrome();
 
-    await renderPopupPage();
+    render(PopupPage);
 
     expect(await screen.findByText(ACTIVE_TAB.title)).toBeInTheDocument();
     expect(screen.getByTestId('popup-header')).toHaveClass('dashboard-header');
@@ -61,7 +45,7 @@ describe('popup route', () => {
     const { store } = installChrome();
     const user = userEvent.setup();
 
-    await renderPopupPage();
+    render(PopupPage);
 
     await screen.findByTestId('popup-status-chip');
     await user.click(screen.getByRole('button', { name: 'Good' }));
@@ -82,7 +66,7 @@ describe('popup route', () => {
     const { store } = installChrome();
     const user = userEvent.setup();
 
-    await renderPopupPage();
+    render(PopupPage);
 
     await screen.findByText(ACTIVE_TAB.title);
     await user.type(screen.getByLabelText('Note'), 'Revisit overflow edge cases');
@@ -121,7 +105,7 @@ describe('popup route', () => {
     });
     const user = userEvent.setup();
 
-    await renderPopupPage();
+    render(PopupPage);
 
     expect(await screen.findByText('Possible same page')).toBeInTheDocument();
     await user.click(
@@ -140,7 +124,7 @@ describe('popup route', () => {
     const { store } = installChrome();
     const user = userEvent.setup();
 
-    await renderPopupPage();
+    render(PopupPage);
 
     await screen.findByText(ACTIVE_TAB.title);
     await user.type(screen.getByLabelText('Note'), 'Keep an eye on edge cases');
@@ -167,7 +151,7 @@ describe('popup route', () => {
     });
     const user = userEvent.setup();
 
-    await renderPopupPage();
+    render(PopupPage);
 
     const openButton = screen.getByRole('button', { name: 'Open Review List' });
     expect(openButton).toBeEnabled();
@@ -179,50 +163,6 @@ describe('popup route', () => {
     expect(await screen.findByText(ACTIVE_TAB.title)).toBeInTheDocument();
   });
 });
-
-async function renderPopupPage() {
-  const PopupPage = await loadCompiledComponent('src/routes/popup/+page.svelte');
-  const { flushSync, mount } = await loadSvelteClientRuntime();
-
-  mountTarget = document.createElement('div');
-  document.body.appendChild(mountTarget);
-  mountedComponent = mount(PopupPage, { target: mountTarget });
-  flushSync();
-
-  return PopupPage;
-}
-
-async function loadSvelteClientRuntime() {
-  const runtimeUrl = pathToFileURL(
-    resolve(process.cwd(), 'node_modules/svelte/src/index-client.js'),
-  ).href;
-
-  return import(runtimeUrl);
-}
-
-async function loadCompiledComponent(sourcePath: string) {
-  const absolutePath = resolve(process.cwd(), sourcePath);
-  const source = await readFile(absolutePath, 'utf8');
-  const compiled = compile(source, {
-    filename: absolutePath,
-    generate: 'client',
-  });
-  const tempModulePath = join(
-    dirname(absolutePath),
-    `.vitest-svelte-popup-${randomUUID()}.mjs`,
-  );
-
-  await writeFile(tempModulePath, compiled.js.code, 'utf8');
-
-  try {
-    const moduleUrl = `${pathToFileURL(tempModulePath).href}?t=${Date.now()}`;
-    const componentModule = await import(moduleUrl);
-
-    return componentModule.default;
-  } finally {
-    await rm(tempModulePath, { force: true });
-  }
-}
 
 function createDeferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
