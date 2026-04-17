@@ -1,8 +1,65 @@
-import { describe, expect, it } from 'vitest';
-import popupPageSource from './+page.svelte?raw';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { screen } from '@testing-library/svelte';
+import { compile } from 'svelte/compiler';
+import { afterEach, describe, expect, it } from 'vitest';
+
+let mountedComponent: object | undefined;
+let mountTarget: HTMLDivElement | undefined;
+
+afterEach(async () => {
+  if (mountedComponent) {
+    const { flushSync, unmount } = await loadSvelteClientRuntime();
+
+    flushSync(() => unmount(mountedComponent!));
+    mountedComponent = undefined;
+  }
+
+  mountTarget?.remove();
+  mountTarget = undefined;
+});
 
 describe('popup route shell', () => {
-  it('defines the popup heading', () => {
-    expect(popupPageSource).toContain('LC FSRS');
+  it('renders the popup heading', async () => {
+    const PopupPage = await loadCompiledComponent('src/routes/popup/+page.svelte');
+    const { flushSync, mount } = await loadSvelteClientRuntime();
+
+    mountTarget = document.createElement('div');
+    document.body.appendChild(mountTarget);
+    mountedComponent = mount(PopupPage, { target: mountTarget });
+    flushSync();
+
+    expect(screen.getByText('LC FSRS')).toBeInTheDocument();
   });
 });
+
+async function loadSvelteClientRuntime() {
+  const runtimeUrl = pathToFileURL(
+    resolve(process.cwd(), 'node_modules/svelte/src/index-client.js'),
+  ).href;
+
+  return import(runtimeUrl);
+}
+
+async function loadCompiledComponent(sourcePath: string) {
+  const absolutePath = resolve(process.cwd(), sourcePath);
+  const source = await readFile(absolutePath, 'utf8');
+  const compiled = compile(source, {
+    filename: absolutePath,
+    generate: 'client',
+  });
+  const tempDir = await mkdtemp(resolve(process.cwd(), '.vitest-svelte-popup-'));
+  const tempModulePath = join(tempDir, 'component.mjs');
+
+  await writeFile(tempModulePath, compiled.js.code, 'utf8');
+
+  try {
+    const moduleUrl = `${pathToFileURL(tempModulePath).href}?t=${Date.now()}`;
+    const componentModule = await import(moduleUrl);
+
+    return componentModule.default;
+  } finally {
+    await rm(tempDir, { recursive: true, force: true });
+  }
+}

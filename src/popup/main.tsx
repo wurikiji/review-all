@@ -1,10 +1,7 @@
-import React from 'react';
-import ReactDOM from 'react-dom/client';
-import App from './App';
+import { mount } from 'svelte';
 import '../styles.css';
+import PopupPage from '../routes/popup/+page.svelte';
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>,
-);
+mount(PopupPage, {
+  target: document.getElementById('root')!,
+});
