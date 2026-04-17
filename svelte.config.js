@@ -4,7 +4,7 @@ export default {
   preprocess: vitePreprocess(),
   kit: {
     csrf: {
-      checkOrigin: false,
+      trustedOrigins: ['chrome-extension://*'],
     },
   },
 };
