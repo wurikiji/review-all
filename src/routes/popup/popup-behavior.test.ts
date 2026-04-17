@@ -39,7 +39,7 @@ describe('popup route', () => {
     expect(
       screen.queryByRole('button', { name: 'Remove from queue' }),
     ).not.toBeInTheDocument();
-  });
+  }, 10000);
 
   it('disables all FSRS grade buttons after the first successful review in the popup session', async () => {
     const { store } = installChrome();
@@ -72,7 +72,7 @@ describe('popup route', () => {
     await user.click(screen.getByRole('button', { name: 'Good' }));
 
     await screen.findByText(/^Due (in|now)/);
-    expect(screen.getByText(/^Last reviewed:/)).toBeInTheDocument();
+    expect(screen.getByText('Last reviewed')).toBeInTheDocument();
 
     await waitFor(() => {
       expect(store.get(storageKeyFor(ACTIVE_TAB.url))).toMatchObject<

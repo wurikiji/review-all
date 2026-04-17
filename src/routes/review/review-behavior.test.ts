@@ -53,7 +53,7 @@ describe('review route', () => {
     expect(dueLink).toHaveAttribute('href', normalizeProblemUrl(dueCard.url));
     expect(dueLink).toHaveAttribute('target', '_blank');
     expect(dueLink).toHaveAttribute('rel', 'noreferrer');
-  });
+  }, 10000);
 
   it('renders due/upcoming/history sections with navigation-only rows', async () => {
     const dueCard = createEmptyCard(

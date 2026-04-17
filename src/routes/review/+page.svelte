@@ -148,134 +148,173 @@
 
 <main class="shell stack review-layout">
   <header class="dashboard-header" data-testid="review-header">
-    <div>
+    <div class="brand-block">
       <p class="eyebrow">FSRS Review</p>
       <h1 class="page-title">Review Queue</h1>
+      <p class="header-copy">Monitor what is due, what is coming up, and what changed most recently.</p>
     </div>
   </header>
 
   {#if loading}
-    <p class="message">Loading...</p>
+    <div class="surface-card empty-state">
+      <p class="message">Loading...</p>
+    </div>
   {/if}
   {#if error}
-    <p class="message" data-tone="error" role="alert">{error}</p>
+    <div class="surface-card empty-state alert-panel">
+      <p class="message" data-tone="error" role="alert">{error}</p>
+    </div>
+  {/if}
+
+  {#if !loading && !error}
+    <section class="summary-grid" aria-label="Queue summary">
+      <article class="surface-card stat-card">
+        <p class="section-title">Due</p>
+        <p class="stat-value">{dueCards.length}</p>
+        <p class="section-copy">Needs attention now.</p>
+      </article>
+      <article class="surface-card stat-card">
+        <p class="section-title">Upcoming</p>
+        <p class="stat-value">{upcomingCards.length}</p>
+        <p class="section-copy">Scheduled for later.</p>
+      </article>
+      <article class="surface-card stat-card">
+        <p class="section-title">History</p>
+        <p class="stat-value">{historyEntries.length}</p>
+        <p class="section-copy">Recent logged reviews.</p>
+      </article>
+    </section>
   {/if}
 
   <section
-    class="surface-card stack"
+    class="surface-card stack queue-section queue-section--primary"
     data-testid="due-card"
     aria-labelledby="due-heading"
   >
-    <h2 id="due-heading" class="section-title">Due</h2>
+    <div class="card-heading">
+      <div>
+        <h2 id="due-heading" class="section-title">Due</h2>
+        <p class="section-copy">Pages that should be revisited next.</p>
+      </div>
+      {#if !loading && !error}
+        <span class="status-chip" data-status-tone="due">{dueCards.length}</span>
+      {/if}
+    </div>
     {#if !loading && !error}
       {#if dueCards.length === 0}
-        <p class="message">No cards.</p>
+        <div class="empty-state">
+          <p class="message">No cards.</p>
+        </div>
       {:else}
         <ul class="queue-list">
           {#each dueCards as card (card.url)}
-            <li class="queue-row stack">
-              <div class="stack">
-                <a class="queue-link" href={card.url} target="_blank" rel="noreferrer">
-                  {card.title}
-                </a>
-                <div>{card.url}</div>
-                {#if card.dueAt}
-                  <span class="queue-meta">
-                    {formatDueStatus(new Date(card.dueAt).getTime())}
-                  </span>
-                {/if}
-                {#if card.tags.length > 0}
-                  <div class="stack">
-                    {#each card.tags as tag (tag)}
-                      <span class="status-chip" data-status-tone="new">{tag}</span>
-                    {/each}
+            <li class="queue-row stack queue-card">
+              <div class="queue-main">
+                <div class="stack">
+                  <a class="queue-link" href={card.url} target="_blank" rel="noreferrer">
+                    {card.title}
+                  </a>
+                  <p class="url-line">{card.url}</p>
+                  {#if card.tags.length > 0}
+                    <div class="tag-list">
+                      {#each card.tags as tag (tag)}
+                        <span class="status-chip" data-status-tone="new">{tag}</span>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+                <div class="queue-side stack">
+                  {#if card.dueAt}
+                    <span class="status-chip" data-status-tone="due">
+                      {formatDueStatus(new Date(card.dueAt).getTime())}
+                    </span>
+                  {/if}
+                  <div class="toolbar-row toolbar-row--stack">
+                    {#if removeConfirmUrl === card.url}
+                      <div class="danger-panel stack">
+                        <p class="message" data-tone="error">Remove this page permanently?</p>
+                        <div class="toolbar-row">
+                          <button
+                            class="ghost-button danger-button"
+                            type="button"
+                            disabled={removingUrl === card.url}
+                            on:click={() => void confirmRemove(card.url)}
+                          >
+                            Confirm remove
+                          </button>
+                          <button
+                            class="ghost-button"
+                            type="button"
+                            disabled={removingUrl === card.url}
+                            on:click={() => {
+                              removeConfirmUrl = null;
+                            }}
+                          >
+                            Cancel remove
+                          </button>
+                        </div>
+                      </div>
+                    {:else}
+                      <button
+                        class="ghost-button danger-button"
+                        type="button"
+                        aria-label={`Remove ${card.title} from queue`}
+                        on:click={() => {
+                          removeConfirmUrl = card.url;
+                        }}
+                      >
+                        Remove
+                      </button>
+                    {/if}
+                    {#if editingUrl === card.url}
+                      <div class="metadata-editor stack">
+                        <label class="stack field-group">
+                          <span class="meta-label">{`Note for ${card.title}`}</span>
+                          <textarea
+                            aria-label={`Note for ${card.title}`}
+                            bind:value={noteInput}
+                          ></textarea>
+                        </label>
+                        <label class="stack field-group">
+                          <span class="meta-label">{`Tags for ${card.title}`}</span>
+                          <input
+                            aria-label={`Tags for ${card.title}`}
+                            type="text"
+                            bind:value={tagsInput}
+                          />
+                        </label>
+                        <div class="toolbar-row">
+                          <button
+                            class="ghost-button"
+                            type="button"
+                            disabled={removingUrl === card.url}
+                            on:click={() => void saveMetadata(card)}
+                          >
+                            {`Save metadata for ${card.title}`}
+                          </button>
+                          <button
+                            class="ghost-button"
+                            type="button"
+                            disabled={removingUrl === card.url}
+                            on:click={() => cancelEditingMetadata(card)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    {:else}
+                      <button
+                        class="ghost-button"
+                        type="button"
+                        aria-label={`Edit metadata for ${card.title}`}
+                        on:click={() => startEditingMetadata(card)}
+                      >
+                        Edit metadata
+                      </button>
+                    {/if}
                   </div>
-                {/if}
+                </div>
               </div>
-
-              {#if removeConfirmUrl === card.url}
-                <div class="stack">
-                  <p class="message" data-tone="error">Remove this page permanently?</p>
-                  <div class="stack">
-                    <button
-                      class="ghost-button"
-                      type="button"
-                      disabled={removingUrl === card.url}
-                      on:click={() => void confirmRemove(card.url)}
-                    >
-                      Confirm remove
-                    </button>
-                    <button
-                      class="ghost-button"
-                      type="button"
-                      disabled={removingUrl === card.url}
-                      on:click={() => {
-                        removeConfirmUrl = null;
-                      }}
-                    >
-                      Cancel remove
-                    </button>
-                  </div>
-                </div>
-              {:else}
-                <button
-                  class="ghost-button"
-                  type="button"
-                  aria-label={`Remove ${card.title} from queue`}
-                  on:click={() => {
-                    removeConfirmUrl = card.url;
-                  }}
-                >
-                  Remove
-                </button>
-              {/if}
-
-              {#if editingUrl === card.url}
-                <div class="stack">
-                  <label class="stack">
-                    <span class="meta-label">{`Note for ${card.title}`}</span>
-                    <textarea
-                      aria-label={`Note for ${card.title}`}
-                      bind:value={noteInput}
-                    ></textarea>
-                  </label>
-                  <label class="stack">
-                    <span class="meta-label">{`Tags for ${card.title}`}</span>
-                    <input
-                      aria-label={`Tags for ${card.title}`}
-                      type="text"
-                      bind:value={tagsInput}
-                    />
-                  </label>
-                  <div class="stack">
-                    <button
-                      class="ghost-button"
-                      type="button"
-                      disabled={removingUrl === card.url}
-                      on:click={() => void saveMetadata(card)}
-                    >
-                      {`Save metadata for ${card.title}`}
-                    </button>
-                    <button
-                      class="ghost-button"
-                      type="button"
-                      disabled={removingUrl === card.url}
-                      on:click={() => cancelEditingMetadata(card)}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              {:else}
-                <button
-                  class="ghost-button"
-                  type="button"
-                  aria-label={`Edit metadata for ${card.title}`}
-                  on:click={() => startEditingMetadata(card)}
-                >
-                  Edit metadata
-                </button>
-              {/if}
             </li>
           {/each}
         </ul>
@@ -284,120 +323,134 @@
   </section>
 
   <section
-    class="surface-card stack"
+    class="surface-card stack queue-section"
     data-testid="upcoming-card"
     aria-labelledby="upcoming-heading"
   >
-    <h2 id="upcoming-heading" class="section-title">Upcoming</h2>
+    <div class="card-heading">
+      <div>
+        <h2 id="upcoming-heading" class="section-title">Upcoming</h2>
+        <p class="section-copy">Tracked pages that are scheduled later.</p>
+      </div>
+      {#if !loading && !error}
+        <span class="status-chip" data-status-tone="upcoming">{upcomingCards.length}</span>
+      {/if}
+    </div>
     {#if !loading && !error}
       {#if upcomingCards.length === 0}
-        <p class="message">No cards.</p>
+        <div class="empty-state">
+          <p class="message">No cards.</p>
+        </div>
       {:else}
         <ul class="queue-list">
           {#each upcomingCards as card (card.url)}
-            <li class="queue-row stack">
-              <div class="stack">
-                <a class="queue-link" href={card.url} target="_blank" rel="noreferrer">
-                  {card.title}
-                </a>
-                <div>{card.url}</div>
-                {#if card.dueAt}
-                  <span class="queue-meta">
-                    {formatDueStatus(new Date(card.dueAt).getTime())}
-                  </span>
-                {/if}
-                {#if card.tags.length > 0}
-                  <div class="stack">
-                    {#each card.tags as tag (tag)}
-                      <span class="status-chip" data-status-tone="new">{tag}</span>
-                    {/each}
+            <li class="queue-row stack queue-card">
+              <div class="queue-main">
+                <div class="stack">
+                  <a class="queue-link" href={card.url} target="_blank" rel="noreferrer">
+                    {card.title}
+                  </a>
+                  <p class="url-line">{card.url}</p>
+                  {#if card.tags.length > 0}
+                    <div class="tag-list">
+                      {#each card.tags as tag (tag)}
+                        <span class="status-chip" data-status-tone="new">{tag}</span>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+                <div class="queue-side stack">
+                  {#if card.dueAt}
+                    <span class="status-chip" data-status-tone="upcoming">
+                      {formatDueStatus(new Date(card.dueAt).getTime())}
+                    </span>
+                  {/if}
+                  <div class="toolbar-row toolbar-row--stack">
+                    {#if removeConfirmUrl === card.url}
+                      <div class="danger-panel stack">
+                        <p class="message" data-tone="error">Remove this page permanently?</p>
+                        <div class="toolbar-row">
+                          <button
+                            class="ghost-button danger-button"
+                            type="button"
+                            disabled={removingUrl === card.url}
+                            on:click={() => void confirmRemove(card.url)}
+                          >
+                            Confirm remove
+                          </button>
+                          <button
+                            class="ghost-button"
+                            type="button"
+                            disabled={removingUrl === card.url}
+                            on:click={() => {
+                              removeConfirmUrl = null;
+                            }}
+                          >
+                            Cancel remove
+                          </button>
+                        </div>
+                      </div>
+                    {:else}
+                      <button
+                        class="ghost-button danger-button"
+                        type="button"
+                        aria-label={`Remove ${card.title} from queue`}
+                        on:click={() => {
+                          removeConfirmUrl = card.url;
+                        }}
+                      >
+                        Remove
+                      </button>
+                    {/if}
+                    {#if editingUrl === card.url}
+                      <div class="metadata-editor stack">
+                        <label class="stack field-group">
+                          <span class="meta-label">{`Note for ${card.title}`}</span>
+                          <textarea
+                            aria-label={`Note for ${card.title}`}
+                            bind:value={noteInput}
+                          ></textarea>
+                        </label>
+                        <label class="stack field-group">
+                          <span class="meta-label">{`Tags for ${card.title}`}</span>
+                          <input
+                            aria-label={`Tags for ${card.title}`}
+                            type="text"
+                            bind:value={tagsInput}
+                          />
+                        </label>
+                        <div class="toolbar-row">
+                          <button
+                            class="ghost-button"
+                            type="button"
+                            disabled={removingUrl === card.url}
+                            on:click={() => void saveMetadata(card)}
+                          >
+                            {`Save metadata for ${card.title}`}
+                          </button>
+                          <button
+                            class="ghost-button"
+                            type="button"
+                            disabled={removingUrl === card.url}
+                            on:click={() => cancelEditingMetadata(card)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    {:else}
+                      <button
+                        class="ghost-button"
+                        type="button"
+                        aria-label={`Edit metadata for ${card.title}`}
+                        on:click={() => startEditingMetadata(card)}
+                      >
+                        Edit metadata
+                      </button>
+                    {/if}
                   </div>
-                {/if}
+                </div>
               </div>
-
-              {#if removeConfirmUrl === card.url}
-                <div class="stack">
-                  <p class="message" data-tone="error">Remove this page permanently?</p>
-                  <div class="stack">
-                    <button
-                      class="ghost-button"
-                      type="button"
-                      disabled={removingUrl === card.url}
-                      on:click={() => void confirmRemove(card.url)}
-                    >
-                      Confirm remove
-                    </button>
-                    <button
-                      class="ghost-button"
-                      type="button"
-                      disabled={removingUrl === card.url}
-                      on:click={() => {
-                        removeConfirmUrl = null;
-                      }}
-                    >
-                      Cancel remove
-                    </button>
-                  </div>
-                </div>
-              {:else}
-                <button
-                  class="ghost-button"
-                  type="button"
-                  aria-label={`Remove ${card.title} from queue`}
-                  on:click={() => {
-                    removeConfirmUrl = card.url;
-                  }}
-                >
-                  Remove
-                </button>
-              {/if}
-
-              {#if editingUrl === card.url}
-                <div class="stack">
-                  <label class="stack">
-                    <span class="meta-label">{`Note for ${card.title}`}</span>
-                    <textarea
-                      aria-label={`Note for ${card.title}`}
-                      bind:value={noteInput}
-                    ></textarea>
-                  </label>
-                  <label class="stack">
-                    <span class="meta-label">{`Tags for ${card.title}`}</span>
-                    <input
-                      aria-label={`Tags for ${card.title}`}
-                      type="text"
-                      bind:value={tagsInput}
-                    />
-                  </label>
-                  <div class="stack">
-                    <button
-                      class="ghost-button"
-                      type="button"
-                      disabled={removingUrl === card.url}
-                      on:click={() => void saveMetadata(card)}
-                    >
-                      {`Save metadata for ${card.title}`}
-                    </button>
-                    <button
-                      class="ghost-button"
-                      type="button"
-                      disabled={removingUrl === card.url}
-                      on:click={() => cancelEditingMetadata(card)}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              {:else}
-                <button
-                  class="ghost-button"
-                  type="button"
-                  aria-label={`Edit metadata for ${card.title}`}
-                  on:click={() => startEditingMetadata(card)}
-                >
-                  Edit metadata
-                </button>
-              {/if}
             </li>
           {/each}
         </ul>
@@ -407,13 +460,20 @@
 
   {#if !loading && !error}
     <section
-      class="surface-card stack"
+      class="surface-card stack history-section"
       data-testid="history-card"
       aria-labelledby="recent-history-heading"
     >
-      <h2 id="recent-history-heading" class="section-title">Recent History</h2>
+      <div class="card-heading">
+        <div>
+          <h2 id="recent-history-heading" class="section-title">Recent History</h2>
+          <p class="section-copy">A compact audit trail of the latest recorded review events.</p>
+        </div>
+      </div>
       {#if historyEntries.length === 0}
-        <p class="message">No review history.</p>
+        <div class="empty-state">
+          <p class="message">No review history.</p>
+        </div>
       {:else}
         <table class="history-table">
           <thead>
