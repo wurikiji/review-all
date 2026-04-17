@@ -62,6 +62,29 @@ describe('popup route', () => {
     });
   });
 
+  it('creates a card when a review button is clicked and then shows a due status', async () => {
+    const { store } = installChrome();
+    const user = userEvent.setup();
+
+    render(PopupPage);
+
+    await screen.findByTestId('popup-status-chip');
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+
+    await screen.findByText(/^Due (in|now)/);
+    expect(screen.getByText(/^Last reviewed:/)).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(store.get(storageKeyFor(ACTIVE_TAB.url))).toMatchObject<
+        Partial<ReviewCard>
+      >({
+        title: ACTIVE_TAB.title,
+        reviewCount: 1,
+        lastReviewedAt: expect.any(String),
+      });
+    });
+  });
+
   it('saves note and parsed tags from the popup metadata form', async () => {
     const { store } = installChrome();
     const user = userEvent.setup();
@@ -120,6 +143,66 @@ describe('popup route', () => {
     });
   });
 
+  it('shows LeetCode submissions pages as the same canonical card', async () => {
+    const canonicalCard = createSavedPopupCard({
+      url: 'https://leetcode.com/problems/two-sum/',
+      title: 'Two Sum',
+    });
+
+    installChrome({
+      tabs: [
+        {
+          id: 1,
+          url: 'https://leetcode.com/problems/two-sum/submissions/',
+          title: 'Two Sum - LeetCode',
+        },
+      ],
+      storageEntries: {
+        'reviewCard:https://leetcode.com/problems/two-sum/': canonicalCard,
+      },
+    });
+
+    render(PopupPage);
+
+    expect(await screen.findByTestId('popup-status-chip')).not.toHaveTextContent(
+      'New',
+    );
+    expect(
+      screen.getByText('https://leetcode.com/problems/two-sum/'),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps same-page suggestions available after saving metadata and submitting a review', async () => {
+    const keptCard = createSavedPopupCard({
+      url: 'https://example.com/problems/two-sum/',
+      title: 'Two Sum',
+    });
+    installChrome({
+      tabs: [
+        {
+          id: 1,
+          url: 'https://example.com/problems/two-sum/submissions/',
+          title: 'Two Sum Attempt',
+        },
+      ],
+      storageEntries: {
+        [storageKeyFor(keptCard.url)]: keptCard,
+      },
+    });
+    const user = userEvent.setup();
+
+    render(PopupPage);
+
+    expect(await screen.findByText('Possible same page')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Note'), 'Needs another pass');
+    await user.click(screen.getByRole('button', { name: 'Save metadata' }));
+    expect(await screen.findByText('Possible same page')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+
+    expect(await screen.findByText('Possible same page')).toBeInTheDocument();
+  });
+
   it('shows remove controls for metadata-only saved cards and resets to New after confirmation', async () => {
     const { store } = installChrome();
     const user = userEvent.setup();
@@ -142,6 +225,59 @@ describe('popup route', () => {
     expect(screen.getByTestId('popup-status-chip')).toHaveTextContent('New');
   });
 
+  it('shows a remove action for a saved page and deletes it after confirmation', async () => {
+    const savedCard = createSavedPopupCard();
+    const { store } = installChrome({
+      storageEntries: {
+        [storageKeyFor(savedCard.url)]: savedCard,
+      },
+    });
+    const user = userEvent.setup();
+
+    render(PopupPage);
+
+    await screen.findByText(ACTIVE_TAB.title);
+    await user.click(screen.getByRole('button', { name: 'Remove from queue' }));
+
+    expect(
+      screen.getByText('Remove this page permanently?'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Confirm remove' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Cancel remove' }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Confirm remove' }));
+
+    await waitFor(() => {
+      expect(store.has(storageKeyFor(savedCard.url))).toBe(false);
+    });
+    expect(screen.getByTestId('popup-status-chip')).toHaveTextContent('New');
+  });
+
+  it('cancels popup removal without deleting the saved page', async () => {
+    const savedCard = createSavedPopupCard();
+    const { store } = installChrome({
+      storageEntries: {
+        [storageKeyFor(savedCard.url)]: savedCard,
+      },
+    });
+    const user = userEvent.setup();
+
+    render(PopupPage);
+
+    await screen.findByText(ACTIVE_TAB.title);
+    await user.click(screen.getByRole('button', { name: 'Remove from queue' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel remove' }));
+
+    expect(
+      screen.queryByText('Remove this page permanently?'),
+    ).not.toBeInTheDocument();
+    expect(store.has(storageKeyFor(savedCard.url))).toBe(true);
+  });
+
   it('keeps the review list button available while loading the current page', async () => {
     const tabsQuery = createDeferred<
       Array<Pick<chrome.tabs.Tab, 'id' | 'url' | 'title'>>
@@ -161,6 +297,64 @@ describe('popup route', () => {
 
     tabsQuery.resolve([ACTIVE_TAB]);
     expect(await screen.findByText(ACTIVE_TAB.title)).toBeInTheDocument();
+  });
+
+  it('keeps the review list button available while a review submission is in flight', async () => {
+    const saveReview = createDeferred<void>();
+    const { openOptionsPage } = installChrome({
+      storageSetImpl: vi.fn(() => saveReview.promise),
+    });
+    const user = userEvent.setup();
+
+    render(PopupPage);
+
+    await screen.findByText(ACTIVE_TAB.title);
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+
+    const openButton = screen.getByRole('button', { name: 'Open Review List' });
+    expect(openButton).toBeEnabled();
+
+    await user.click(openButton);
+
+    expect(openOptionsPage).toHaveBeenCalledTimes(1);
+
+    saveReview.resolve();
+    await screen.findByText(/^Due (in|now)/);
+  });
+
+  it('opens the review list page from the popup', async () => {
+    const { openOptionsPage } = installChrome();
+    const user = userEvent.setup();
+
+    render(PopupPage);
+
+    await screen.findByText(ACTIVE_TAB.title);
+    await user.click(screen.getByRole('button', { name: 'Open Review List' }));
+
+    expect(openOptionsPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('still shows the review list button when the active page cannot be reviewed', async () => {
+    const { openOptionsPage } = installChrome({
+      tabs: [{ id: 1, url: 'chrome://extensions', title: 'Extensions' }],
+    });
+    const user = userEvent.setup();
+
+    render(PopupPage);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Unsupported URL protocol',
+    );
+    expect(await screen.findByTestId('popup-header')).toHaveClass(
+      'dashboard-header',
+    );
+    expect(
+      screen.getByRole('button', { name: 'Open Review List' }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Open Review List' }));
+
+    expect(openOptionsPage).toHaveBeenCalledTimes(1);
   });
 });
 
