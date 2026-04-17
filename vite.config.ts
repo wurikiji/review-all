@@ -1,18 +1,10 @@
 import { defineConfig } from 'vite';
-import { crx } from '@crxjs/vite-plugin';
 import { sveltekit } from '@sveltejs/kit/vite';
-import { svelteTesting } from '@testing-library/svelte/vite';
-import manifest from './manifest.config';
 
-export default defineConfig(({ mode }) => {
-  const isVitest =
-    mode === 'test' || process.argv.some((arg) => arg.includes('vitest'));
-
-  return {
-    plugins: isVitest ? [sveltekit(), svelteTesting()] : [sveltekit(), crx({ manifest })],
-    test: {
-      environment: 'jsdom',
-      setupFiles: ['src/test/setup.ts'],
-    },
-  };
+export default defineConfig({
+  plugins: [sveltekit()],
+  test: {
+    environment: 'jsdom',
+    setupFiles: ['src/test/setup.ts'],
+  },
 });
