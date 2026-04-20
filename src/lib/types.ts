@@ -1,6 +1,6 @@
 export type FsrsGrade = 'Again' | 'Hard' | 'Good' | 'Easy';
 
-export type ReviewKind = 'first' | 'same-day' | 'inter-day';
+export type ReviewKind = 'first' | 'inter-day';
 
 export interface ReviewLogEntry {
   reviewedAt: string;

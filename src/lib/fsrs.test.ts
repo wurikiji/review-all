@@ -15,7 +15,7 @@ describe('FSRS scheduler', () => {
     expect(result.card.dueAt).not.toBeNull();
   });
 
-  it('applies the same-day rule when reviewing twice on the same day', () => {
+  it('treats repeated reviews on the same day as inter-day reviews', () => {
     const first = applyFsrsReview(
       createEmptyCard('https://example.com/problem/1', 'Two Sum'),
       'Good',
@@ -24,15 +24,16 @@ describe('FSRS scheduler', () => {
 
     const second = applyFsrsReview(
       first.card,
-      'Hard',
+      'Easy',
       new Date('2026-04-16T18:00:00.000Z'),
     );
 
-    expect(second.metadata.reviewKind).toBe('same-day');
+    expect(second.metadata.reviewKind).toBe('inter-day');
     expect(second.card.reviewCount).toBe(2);
+    expect(second.card.dueAt).toBe('2026-04-23T18:00:00.000Z');
   });
 
-  it('keeps short-gap reviews on the same-day path even across midnight UTC', () => {
+  it('treats short-gap reviews across midnight UTC as inter-day reviews', () => {
     const first = applyFsrsReview(
       createEmptyCard('https://example.com/problem/1', 'Two Sum'),
       'Good',
@@ -45,7 +46,8 @@ describe('FSRS scheduler', () => {
       new Date('2026-04-17T00:10:00.000Z'),
     );
 
-    expect(second.metadata.reviewKind).toBe('same-day');
+    expect(second.metadata.reviewKind).toBe('inter-day');
+    expect(second.card.dueAt).toBe('2026-04-20T00:10:00.000Z');
   });
 
   it('uses the inter-day path after a full day has elapsed', () => {

@@ -9,11 +9,89 @@ import ReviewPage from './+page.svelte';
 const STORAGE_PREFIX = 'reviewCard:';
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
 describe('review route', () => {
-  it('shows a due card link for a saved review item that opens in a new tab', async () => {
+  it('groups cards into overdue, this week, and later sections', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-04-20T09:00:00.000Z'));
+
+    const overdueCard = createCardWithHistory(
+      'https://leetcode.com/problems/two-sum/',
+      'Two Sum',
+      [{ reviewedAt: '2026-04-19T09:00:00.000Z', grade: 'Good' }],
+    );
+    overdueCard.dueAt = '2026-04-20T08:59:00.000Z';
+
+    const thisWeekCard = createCardWithHistory(
+      'https://leetcode.com/problems/3sum/',
+      '3Sum',
+      [{ reviewedAt: '2026-04-19T10:00:00.000Z', grade: 'Easy' }],
+    );
+    thisWeekCard.dueAt = '2026-04-23T09:00:00.000Z';
+
+    const laterCard = createCardWithHistory(
+      'https://leetcode.com/problems/add-two-numbers/',
+      'Add Two Numbers',
+      [{ reviewedAt: '2026-04-19T11:00:00.000Z', grade: 'Hard' }],
+    );
+    laterCard.dueAt = '2026-04-29T09:00:00.000Z';
+
+    installChromeStorage({
+      [storageKeyFor(overdueCard.url)]: overdueCard,
+      [storageKeyFor(thisWeekCard.url)]: thisWeekCard,
+      [storageKeyFor(laterCard.url)]: laterCard,
+    });
+
+    render(ReviewPage);
+    await vi.runAllTimersAsync();
+
+    const overdueSection = screen.getByTestId('overdue-card');
+    const thisWeekSection = screen.getByTestId('this-week-card');
+    const laterSection = screen.getByTestId('later-card');
+
+    expect(screen.getByRole('heading', { name: 'Overdue' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Due This Week' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Later' })).toBeInTheDocument();
+    expect(within(overdueSection).getByRole('link', { name: /Two Sum/ })).toBeInTheDocument();
+    expect(within(thisWeekSection).getByRole('link', { name: /3Sum/ })).toBeInTheDocument();
+    expect(within(laterSection).getByRole('link', { name: /Add Two Numbers/ })).toBeInTheDocument();
+  });
+
+  it('shows compact card metadata and keeps action buttons separate from the link target', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-04-20T09:00:00.000Z'));
+
+    const overdueCard = createCardWithHistory(
+      'https://leetcode.com/problems/two-sum/',
+      'Two Sum',
+      [{ reviewedAt: '2026-04-19T09:00:00.000Z', grade: 'Good' }],
+    );
+    overdueCard.dueAt = '2026-04-20T08:59:00.000Z';
+    overdueCard.difficulty = 5.4321;
+
+    installChromeStorage({
+      [storageKeyFor(overdueCard.url)]: overdueCard,
+    });
+
+    render(ReviewPage);
+    await vi.runAllTimersAsync();
+
+    const overdueSection = screen.getByTestId('overdue-card');
+    const cardLink = within(overdueSection).getByRole('link', { name: /Two Sum/ });
+    const queueList = within(overdueSection).getByRole('list');
+
+    expect(queueList).toHaveClass('queue-list', 'queue-list--grid');
+    expect(within(overdueSection).getByText('Last grade: Good')).toHaveClass('queue-meta-chip');
+    expect(within(overdueSection).getByText('Difficulty: 5.43')).toHaveClass('queue-meta-chip');
+    expect(cardLink).toHaveAttribute('href', normalizeProblemUrl(overdueCard.url));
+    expect(within(overdueSection).getByRole('button', { name: 'Remove Two Sum from queue' })).toBeInTheDocument();
+    expect(within(overdueSection).getByRole('button', { name: 'Edit metadata for Two Sum' })).toBeInTheDocument();
+  });
+
+  it('shows an overdue card link for a saved review item that opens in a new tab', async () => {
     const dueCard = createEmptyCard(
       'https://leetcode.com/problems/two-sum/?envType=test',
       'Two Sum',
@@ -39,23 +117,24 @@ describe('review route', () => {
     });
     const historyCard = await screen.findByTestId('history-card');
 
-    expect(screen.getByTestId('due-card')).toBeInTheDocument();
-    expect(screen.getByTestId('upcoming-card')).toBeInTheDocument();
+    expect(screen.getByTestId('overdue-card')).toBeInTheDocument();
+    expect(screen.getByTestId('this-week-card')).toBeInTheDocument();
+    expect(screen.getByTestId('later-card')).toBeInTheDocument();
     expect(historyCard).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Due' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Overdue' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Again' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Hard' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Good' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Easy' })).not.toBeInTheDocument();
 
-    const dueLink = screen.getByRole('link', { name: 'Two Sum' });
+    const dueLink = screen.getByRole('link', { name: /Two Sum/ });
 
     expect(dueLink).toHaveAttribute('href', normalizeProblemUrl(dueCard.url));
     expect(dueLink).toHaveAttribute('target', '_blank');
     expect(dueLink).toHaveAttribute('rel', 'noreferrer');
   }, 10000);
 
-  it('renders due/upcoming/history sections with navigation-only rows', async () => {
+  it('renders overdue/later/history sections with navigation-only rows', async () => {
     const dueCard = createEmptyCard(
       'https://leetcode.com/problems/two-sum/?envType=test',
       'Two Sum',
@@ -75,25 +154,25 @@ describe('review route', () => {
 
     render(ReviewPage);
 
-    const dueSection = await screen.findByTestId('due-card');
-    const upcomingSection = screen.getByTestId('upcoming-card');
+    const dueSection = await screen.findByTestId('overdue-card');
+    const laterSection = screen.getByTestId('later-card');
     const historySection = screen.getByTestId('history-card');
 
-    expect(within(dueSection).getByRole('link', { name: 'Two Sum' })).toHaveAttribute(
+    expect(within(dueSection).getByRole('link', { name: /Two Sum/ })).toHaveAttribute(
       'href',
       normalizeProblemUrl(dueCard.url),
     );
     expect(within(dueSection).queryByRole('button', { name: 'Again' })).not.toBeInTheDocument();
     expect(within(dueSection).queryByRole('button', { name: 'Good' })).not.toBeInTheDocument();
     expect(
-      within(upcomingSection).getByRole('link', { name: '3Sum' }),
+      within(laterSection).getByRole('link', { name: /3Sum/ }),
     ).toHaveAttribute('target', '_blank');
     expect(
       within(historySection).getByRole('heading', { name: 'Recent History' }),
     ).toBeInTheDocument();
   });
 
-  it('renders upcoming cards in the Upcoming section', async () => {
+  it('renders later cards in the Later section', async () => {
     const dueCard = createEmptyCard(
       'https://leetcode.com/problems/two-sum/',
       'Two Sum',
@@ -113,19 +192,19 @@ describe('review route', () => {
 
     render(ReviewPage);
 
-    const upcomingHeading = await screen.findByRole('heading', { name: 'Upcoming' });
+    const upcomingHeading = await screen.findByRole('heading', { name: 'Later' });
     const upcomingSection = upcomingHeading.closest('section');
 
     expect(upcomingSection).not.toBeNull();
     expect(
-      within(upcomingSection as HTMLElement).getByRole('link', { name: '3Sum' }),
+      within(upcomingSection as HTMLElement).getByRole('link', { name: /3Sum/ }),
     ).toHaveAttribute('href', normalizeProblemUrl(upcomingCard.url));
     expect(
-      within(upcomingSection as HTMLElement).queryByRole('link', { name: 'Two Sum' }),
+      within(upcomingSection as HTMLElement).queryByRole('link', { name: /Two Sum/ }),
     ).not.toBeInTheDocument();
   });
 
-  it('shows normalized addresses and remove controls for due and upcoming rows', async () => {
+  it('shows normalized addresses and remove controls for overdue and later rows', async () => {
     const dueCard = createEmptyCard(
       'https://leetcode.com/problems/two-sum/?envType=test#notes',
       'Two Sum',
@@ -145,8 +224,8 @@ describe('review route', () => {
 
     render(ReviewPage);
 
-    const dueSection = await screen.findByTestId('due-card');
-    const upcomingSection = screen.getByTestId('upcoming-card');
+    const dueSection = await screen.findByTestId('overdue-card');
+    const upcomingSection = screen.getByTestId('later-card');
 
     expect(
       within(dueSection).getByText(normalizeProblemUrl(dueCard.url)),
@@ -173,9 +252,42 @@ describe('review route', () => {
 
     render(ReviewPage);
 
-    const dueSection = await screen.findByTestId('due-card');
+    const dueSection = await screen.findByTestId('overdue-card');
     expect(within(dueSection).getByText('Array')).toBeInTheDocument();
     expect(within(dueSection).getByText('Hash Map')).toBeInTheDocument();
+  });
+
+  it('shows the last grade and difficulty on overdue and later queue cards', async () => {
+    const dueCard = createCardWithHistory(
+      'https://leetcode.com/problems/two-sum/',
+      'Two Sum',
+      [{ reviewedAt: '2026-04-15T09:00:00.000Z', grade: 'Good' }],
+    );
+    dueCard.dueAt = '2026-04-16T00:00:00.000Z';
+    dueCard.difficulty = 5.4321;
+
+    const upcomingCard = createCardWithHistory(
+      'https://leetcode.com/problems/3sum/',
+      '3Sum',
+      [{ reviewedAt: '2026-04-15T10:00:00.000Z', grade: 'Easy' }],
+    );
+    upcomingCard.dueAt = '2999-04-18T00:00:00.000Z';
+    upcomingCard.difficulty = 7.8912;
+
+    installChromeStorage({
+      [storageKeyFor(dueCard.url)]: dueCard,
+      [storageKeyFor(upcomingCard.url)]: upcomingCard,
+    });
+
+    render(ReviewPage);
+
+    const dueSection = await screen.findByTestId('overdue-card');
+    const upcomingSection = screen.getByTestId('later-card');
+
+    expect(within(dueSection).getByText('Last grade: Good')).toBeInTheDocument();
+    expect(within(dueSection).getByText('Difficulty: 5.43')).toBeInTheDocument();
+    expect(within(upcomingSection).getByText('Last grade: Easy')).toBeInTheDocument();
+    expect(within(upcomingSection).getByText('Difficulty: 7.89')).toBeInTheDocument();
   });
 
   it('edits note and tags from a queue row metadata form', async () => {
@@ -188,12 +300,18 @@ describe('review route', () => {
 
     render(ReviewPage);
 
-    const dueSection = await screen.findByTestId('due-card');
+    const dueSection = await screen.findByTestId('overdue-card');
     await user.click(
       within(dueSection).getByRole('button', { name: 'Edit metadata for Two Sum' }),
     );
+    const editor = await screen.findByTestId('metadata-editor');
     const noteField = await screen.findByLabelText('Note for Two Sum');
     const tagsField = screen.getByLabelText('Tags for Two Sum');
+    expect(editor).toHaveClass('metadata-editor', 'metadata-editor--active');
+    expect(screen.getByRole('button', { name: 'Save metadata for Two Sum' })).toHaveClass(
+      'ghost-button',
+      'ghost-button--primary',
+    );
     await user.type(noteField, 'Review prefix sums');
     await user.type(tagsField, '#Prefix Sum#Array');
     await user.click(
@@ -227,7 +345,7 @@ describe('review route', () => {
 
     render(ReviewPage);
 
-    const dueSection = await screen.findByTestId('due-card');
+    const dueSection = await screen.findByTestId('overdue-card');
     await user.click(
       within(dueSection).getByRole('button', { name: 'Edit metadata for Two Sum' }),
     );
@@ -241,7 +359,7 @@ describe('review route', () => {
     expect(set).toHaveBeenCalledTimes(1);
   });
 
-  it('deletes a due card after inline confirmation and keeps upcoming and history synced', async () => {
+  it('deletes an overdue card after inline confirmation and keeps later and history synced', async () => {
     const dueCard = createCardWithHistory(
       'https://leetcode.com/problems/two-sum/',
       'Two Sum',
@@ -264,8 +382,8 @@ describe('review route', () => {
 
     render(ReviewPage);
 
-    const dueSection = await screen.findByTestId('due-card');
-    const upcomingSection = screen.getByTestId('upcoming-card');
+    const dueSection = await screen.findByTestId('overdue-card');
+    const upcomingSection = screen.getByTestId('later-card');
     const historySection = screen.getByTestId('history-card');
 
     await user.click(
@@ -277,10 +395,10 @@ describe('review route', () => {
     await waitFor(() => {
       expect(store.has(storageKeyFor(dueCard.url))).toBe(false);
     });
-    expect(within(dueSection).queryByRole('link', { name: 'Two Sum' })).not.toBeInTheDocument();
+    expect(within(dueSection).queryByRole('link', { name: /Two Sum/ })).not.toBeInTheDocument();
     expect(within(dueSection).getByText('No cards.')).toBeInTheDocument();
-    expect(within(upcomingSection).getByRole('link', { name: '3Sum' })).toBeInTheDocument();
-    expect(within(historySection).queryByRole('link', { name: 'Two Sum' })).not.toBeInTheDocument();
+    expect(within(upcomingSection).getByRole('link', { name: /3Sum/ })).toBeInTheDocument();
+    expect(within(historySection).queryByRole('link', { name: /Two Sum/ })).not.toBeInTheDocument();
   });
 
   it('removes deleted cards from recent history after confirming removal in the queue', async () => {
@@ -306,11 +424,11 @@ describe('review route', () => {
 
     render(ReviewPage);
 
-    const dueSection = await screen.findByTestId('due-card');
+    const dueSection = await screen.findByTestId('overdue-card');
     const historySection = screen.getByTestId('history-card');
 
-    expect(within(historySection).getByRole('link', { name: 'Two Sum' })).toBeInTheDocument();
-    expect(within(historySection).getByRole('link', { name: '3Sum' })).toBeInTheDocument();
+    expect(within(historySection).getByRole('link', { name: /Two Sum/ })).toBeInTheDocument();
+    expect(within(historySection).getByRole('link', { name: /3Sum/ })).toBeInTheDocument();
 
     await user.click(
       within(dueSection).getByRole('button', { name: 'Remove Two Sum from queue' }),
@@ -323,10 +441,10 @@ describe('review route', () => {
     const refreshedHistorySection = screen.getByTestId('history-card');
 
     expect(
-      within(refreshedHistorySection).queryByRole('link', { name: 'Two Sum' }),
+      within(refreshedHistorySection).queryByRole('link', { name: /Two Sum/ }),
     ).not.toBeInTheDocument();
     expect(
-      within(refreshedHistorySection).getByRole('link', { name: '3Sum' }),
+      within(refreshedHistorySection).getByRole('link', { name: /3Sum/ }),
     ).toBeInTheDocument();
   });
 
@@ -360,7 +478,7 @@ describe('review route', () => {
     const rows = within(historySection).getAllByRole('row');
 
     expect(rows).toHaveLength(21);
-    expect(within(rows[1] as HTMLElement).getByRole('link', { name: '3Sum' })).toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).getByRole('link', { name: /3Sum/ })).toBeInTheDocument();
     expect(
       within(rows[20] as HTMLElement).getByText('2026-04-03T12:00:00.000Z'),
     ).toBeInTheDocument();

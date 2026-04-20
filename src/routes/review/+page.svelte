@@ -2,8 +2,8 @@
   import { onMount } from 'svelte';
   import { parseTagsInput } from '../../lib/metadata';
   import { createCardStore } from '../../lib/storage';
-  import { formatDueStatus } from '../../lib/time';
   import type { FsrsGrade, ReviewCard } from '../../lib/types';
+  import { normalizeProblemUrl } from '../../lib/url';
 
   interface ReviewHistoryEntry {
     url: string;
@@ -12,11 +12,23 @@
     reviewedAt: string;
   }
 
+  interface QueueSection {
+    title: string;
+    description: string;
+    countLabel: string;
+    cards: ReviewCard[];
+    testId: string;
+    priority: 'overdue' | 'week' | 'later';
+    tone: 'due' | 'week' | 'later';
+  }
+
   const cardStore = createCardStore();
   const RECENT_HISTORY_LIMIT = 20;
+  const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
-  let dueCards: ReviewCard[] = [];
-  let upcomingCards: ReviewCard[] = [];
+  let overdueCards: ReviewCard[] = [];
+  let thisWeekCards: ReviewCard[] = [];
+  let laterCards: ReviewCard[] = [];
   let historyEntries: ReviewHistoryEntry[] = [];
   let loading = true;
   let error: string | null = null;
@@ -40,8 +52,9 @@
       const allCards = Object.values(await cardStore.getAllCards());
       const sections = getReviewSections(allCards, now);
 
-      dueCards = sections.dueCards;
-      upcomingCards = sections.upcomingCards;
+      overdueCards = sections.overdueCards;
+      thisWeekCards = sections.thisWeekCards;
+      laterCards = sections.laterCards;
       historyEntries = sections.historyEntries;
     } catch (cause) {
       error = getErrorMessage(cause);
@@ -103,21 +116,40 @@
 
   function getReviewSections(cards: ReviewCard[], now: Date) {
     return {
-      dueCards: getDueCards(cards, now),
-      upcomingCards: getUpcomingCards(cards, now),
+      overdueCards: getOverdueCards(cards, now),
+      thisWeekCards: getThisWeekCards(cards, now),
+      laterCards: getLaterCards(cards, now),
       historyEntries: getRecentHistoryEntries(cards),
     };
   }
 
-  function getDueCards(cards: ReviewCard[], now: Date) {
+  function getOverdueCards(cards: ReviewCard[], now: Date) {
     return cards
-      .filter((card) => card.dueAt !== null && new Date(card.dueAt) <= now)
+      .filter((card) => card.dueAt !== null && new Date(card.dueAt).getTime() <= now.getTime())
       .sort((left, right) => compareDueAt(left.dueAt, right.dueAt));
   }
 
-  function getUpcomingCards(cards: ReviewCard[], now: Date) {
+  function getThisWeekCards(cards: ReviewCard[], now: Date) {
+    const nowMs = now.getTime();
+    const weekEndMs = nowMs + WEEK_MS;
+
     return cards
-      .filter((card) => card.dueAt !== null && new Date(card.dueAt) > now)
+      .filter((card) => {
+        if (!card.dueAt) {
+          return false;
+        }
+
+        const dueAtMs = new Date(card.dueAt).getTime();
+        return dueAtMs > nowMs && dueAtMs <= weekEndMs;
+      })
+      .sort((left, right) => compareDueAt(left.dueAt, right.dueAt));
+  }
+
+  function getLaterCards(cards: ReviewCard[], now: Date) {
+    const weekEndMs = now.getTime() + WEEK_MS;
+
+    return cards
+      .filter((card) => card.dueAt !== null && new Date(card.dueAt).getTime() > weekEndMs)
       .sort((left, right) => compareDueAt(left.dueAt, right.dueAt));
   }
 
@@ -144,6 +176,74 @@
 
     return leftTime - rightTime;
   }
+
+  function getLastGrade(card: ReviewCard) {
+    return card.history.at(-1)?.grade ?? null;
+  }
+
+  function formatDifficulty(difficulty: number | null) {
+    return difficulty == null ? null : difficulty.toFixed(2);
+  }
+
+  function getQueueSections(): QueueSection[] {
+    return [
+      {
+        title: 'Overdue',
+        description: 'Already due and needs attention first.',
+        countLabel: 'Needs attention now.',
+        cards: overdueCards,
+        testId: 'overdue-card',
+        priority: 'overdue',
+        tone: 'due',
+      },
+      {
+        title: 'Due This Week',
+        description: 'Coming due within the next 7 days.',
+        countLabel: 'Scheduled soon.',
+        cards: thisWeekCards,
+        testId: 'this-week-card',
+        priority: 'week',
+        tone: 'week',
+      },
+      {
+        title: 'Later',
+        description: 'Safe to defer beyond this week.',
+        countLabel: 'Not urgent yet.',
+        cards: laterCards,
+        testId: 'later-card',
+        priority: 'later',
+        tone: 'later',
+      },
+    ];
+  }
+
+  function getCardHref(url: string) {
+    return normalizeProblemUrl(url);
+  }
+
+  function formatQueueBadge(dueAt: string | null, nowMs = Date.now()) {
+    if (!dueAt) {
+      return '';
+    }
+
+    const diff = new Date(dueAt).getTime() - nowMs;
+    if (diff <= 0) {
+      return 'Due now';
+    }
+
+    const days = Math.ceil(diff / (24 * 60 * 60 * 1000));
+    if (days === 1) {
+      return 'Tomorrow';
+    }
+    if (days < 7) {
+      return `In ${days}d`;
+    }
+    if (days < 14) {
+      return 'Next week';
+    }
+
+    return `In ${days}d`;
+  }
 </script>
 
 <main class="shell stack review-layout">
@@ -169,67 +269,86 @@
   {#if !loading && !error}
     <section class="summary-grid" aria-label="Queue summary">
       <article class="surface-card stat-card">
-        <p class="section-title">Due</p>
-        <p class="stat-value">{dueCards.length}</p>
+        <p class="section-title">Overdue</p>
+        <p class="stat-value">{overdueCards.length}</p>
         <p class="section-copy">Needs attention now.</p>
       </article>
       <article class="surface-card stat-card">
-        <p class="section-title">Upcoming</p>
-        <p class="stat-value">{upcomingCards.length}</p>
-        <p class="section-copy">Scheduled for later.</p>
+        <p class="section-title">This Week</p>
+        <p class="stat-value">{thisWeekCards.length}</p>
+        <p class="section-copy">Coming due within 7 days.</p>
       </article>
       <article class="surface-card stat-card">
-        <p class="section-title">History</p>
-        <p class="stat-value">{historyEntries.length}</p>
-        <p class="section-copy">Recent logged reviews.</p>
+        <p class="section-title">Later</p>
+        <p class="stat-value">{laterCards.length}</p>
+        <p class="section-copy">Can wait beyond this week.</p>
       </article>
     </section>
   {/if}
 
-  <section
-    class="surface-card stack queue-section queue-section--primary"
-    data-testid="due-card"
-    aria-labelledby="due-heading"
-  >
-    <div class="card-heading">
-      <div>
-        <h2 id="due-heading" class="section-title">Due</h2>
-        <p class="section-copy">Pages that should be revisited next.</p>
+  {#each getQueueSections() as section (section.testId)}
+    <section
+      class={`surface-card stack queue-section ${section.priority === 'overdue' ? 'queue-section--primary' : ''}`}
+      data-testid={section.testId}
+      aria-labelledby={`${section.testId}-heading`}
+    >
+      <div class="card-heading">
+        <div>
+          <h2 id={`${section.testId}-heading`} class="section-title">{section.title}</h2>
+          <p class="section-copy">{section.description}</p>
+        </div>
+        {#if !loading && !error}
+          <span class="status-chip" data-status-tone={section.tone}>{section.cards.length}</span>
+        {/if}
       </div>
       {#if !loading && !error}
-        <span class="status-chip" data-status-tone="due">{dueCards.length}</span>
-      {/if}
-    </div>
-    {#if !loading && !error}
-      {#if dueCards.length === 0}
-        <div class="empty-state">
-          <p class="message">No cards.</p>
-        </div>
-      {:else}
-        <ul class="queue-list">
-          {#each dueCards as card (card.url)}
-            <li class="queue-row stack queue-card">
-              <div class="queue-main">
-                <div class="stack">
-                  <a class="queue-link" href={card.url} target="_blank" rel="noreferrer">
-                    {card.title}
-                  </a>
-                  <p class="url-line">{card.url}</p>
-                  {#if card.tags.length > 0}
-                    <div class="tag-list">
-                      {#each card.tags as tag (tag)}
-                        <span class="status-chip" data-status-tone="new">{tag}</span>
-                      {/each}
+        {#if section.cards.length === 0}
+          <div class="empty-state">
+            <p class="message">No cards.</p>
+          </div>
+        {:else}
+          <ul class="queue-list queue-list--grid">
+            {#each section.cards as card (card.url)}
+              <li class="queue-row queue-card" data-priority={section.priority}>
+                <a
+                  class="queue-card-link"
+                  href={getCardHref(card.url)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <div class="queue-card-main">
+                    <div class="stack queue-card-copy">
+                      <p class="queue-card-title">{card.title}</p>
+                      <p class="url-line">{getCardHref(card.url)}</p>
+                      {#if getLastGrade(card) || formatDifficulty(card.difficulty)}
+                        <div class="queue-inline-meta">
+                          {#if getLastGrade(card)}
+                            <span class="meta-line queue-meta-chip">{`Last grade: ${getLastGrade(card)}`}</span>
+                          {/if}
+                          {#if formatDifficulty(card.difficulty)}
+                            <span class="meta-line queue-meta-chip">{`Difficulty: ${formatDifficulty(card.difficulty)}`}</span>
+                          {/if}
+                        </div>
+                      {/if}
+                      {#if card.tags.length > 0}
+                        <div class="tag-list">
+                          {#each card.tags as tag (tag)}
+                            <span class="status-chip" data-status-tone="new">{tag}</span>
+                          {/each}
+                        </div>
+                      {/if}
                     </div>
-                  {/if}
-                </div>
-                <div class="queue-side stack">
-                  {#if card.dueAt}
-                    <span class="status-chip" data-status-tone="due">
-                      {formatDueStatus(new Date(card.dueAt).getTime())}
-                    </span>
-                  {/if}
-                  <div class="toolbar-row toolbar-row--stack">
+                    {#if card.dueAt}
+                      <div class="queue-card-status">
+                        <span class="queue-badge" data-status-tone={section.tone}>
+                          {formatQueueBadge(card.dueAt)}
+                        </span>
+                      </div>
+                    {/if}
+                  </div>
+                </a>
+                <div class="queue-actions stack">
+                  <div class="toolbar-row">
                     {#if removeConfirmUrl === card.url}
                       <div class="danger-panel stack">
                         <p class="message" data-tone="error">Remove this page permanently?</p>
@@ -267,7 +386,11 @@
                       </button>
                     {/if}
                     {#if editingUrl === card.url}
-                      <div class="metadata-editor stack">
+                      <div class="metadata-editor metadata-editor--active stack" data-testid="metadata-editor">
+                        <div class="metadata-editor-header">
+                          <p class="metadata-editor-title">Edit Metadata</p>
+                          <p class="metadata-editor-copy">Tighten notes and tags without leaving the queue.</p>
+                        </div>
                         <label class="stack field-group">
                           <span class="meta-label">{`Note for ${card.title}`}</span>
                           <textarea
@@ -283,14 +406,15 @@
                             bind:value={tagsInput}
                           />
                         </label>
-                        <div class="toolbar-row">
+                        <div class="toolbar-row metadata-editor-actions">
                           <button
-                            class="ghost-button"
+                            class="ghost-button ghost-button--primary"
                             type="button"
+                            aria-label={`Save metadata for ${card.title}`}
                             disabled={removingUrl === card.url}
                             on:click={() => void saveMetadata(card)}
                           >
-                            {`Save metadata for ${card.title}`}
+                            Save metadata
                           </button>
                           <button
                             class="ghost-button"
@@ -314,149 +438,13 @@
                     {/if}
                   </div>
                 </div>
-              </div>
-            </li>
-          {/each}
-        </ul>
+              </li>
+            {/each}
+          </ul>
+        {/if}
       {/if}
-    {/if}
-  </section>
-
-  <section
-    class="surface-card stack queue-section"
-    data-testid="upcoming-card"
-    aria-labelledby="upcoming-heading"
-  >
-    <div class="card-heading">
-      <div>
-        <h2 id="upcoming-heading" class="section-title">Upcoming</h2>
-        <p class="section-copy">Tracked pages that are scheduled later.</p>
-      </div>
-      {#if !loading && !error}
-        <span class="status-chip" data-status-tone="upcoming">{upcomingCards.length}</span>
-      {/if}
-    </div>
-    {#if !loading && !error}
-      {#if upcomingCards.length === 0}
-        <div class="empty-state">
-          <p class="message">No cards.</p>
-        </div>
-      {:else}
-        <ul class="queue-list">
-          {#each upcomingCards as card (card.url)}
-            <li class="queue-row stack queue-card">
-              <div class="queue-main">
-                <div class="stack">
-                  <a class="queue-link" href={card.url} target="_blank" rel="noreferrer">
-                    {card.title}
-                  </a>
-                  <p class="url-line">{card.url}</p>
-                  {#if card.tags.length > 0}
-                    <div class="tag-list">
-                      {#each card.tags as tag (tag)}
-                        <span class="status-chip" data-status-tone="new">{tag}</span>
-                      {/each}
-                    </div>
-                  {/if}
-                </div>
-                <div class="queue-side stack">
-                  {#if card.dueAt}
-                    <span class="status-chip" data-status-tone="upcoming">
-                      {formatDueStatus(new Date(card.dueAt).getTime())}
-                    </span>
-                  {/if}
-                  <div class="toolbar-row toolbar-row--stack">
-                    {#if removeConfirmUrl === card.url}
-                      <div class="danger-panel stack">
-                        <p class="message" data-tone="error">Remove this page permanently?</p>
-                        <div class="toolbar-row">
-                          <button
-                            class="ghost-button danger-button"
-                            type="button"
-                            disabled={removingUrl === card.url}
-                            on:click={() => void confirmRemove(card.url)}
-                          >
-                            Confirm remove
-                          </button>
-                          <button
-                            class="ghost-button"
-                            type="button"
-                            disabled={removingUrl === card.url}
-                            on:click={() => {
-                              removeConfirmUrl = null;
-                            }}
-                          >
-                            Cancel remove
-                          </button>
-                        </div>
-                      </div>
-                    {:else}
-                      <button
-                        class="ghost-button danger-button"
-                        type="button"
-                        aria-label={`Remove ${card.title} from queue`}
-                        on:click={() => {
-                          removeConfirmUrl = card.url;
-                        }}
-                      >
-                        Remove
-                      </button>
-                    {/if}
-                    {#if editingUrl === card.url}
-                      <div class="metadata-editor stack">
-                        <label class="stack field-group">
-                          <span class="meta-label">{`Note for ${card.title}`}</span>
-                          <textarea
-                            aria-label={`Note for ${card.title}`}
-                            bind:value={noteInput}
-                          ></textarea>
-                        </label>
-                        <label class="stack field-group">
-                          <span class="meta-label">{`Tags for ${card.title}`}</span>
-                          <input
-                            aria-label={`Tags for ${card.title}`}
-                            type="text"
-                            bind:value={tagsInput}
-                          />
-                        </label>
-                        <div class="toolbar-row">
-                          <button
-                            class="ghost-button"
-                            type="button"
-                            disabled={removingUrl === card.url}
-                            on:click={() => void saveMetadata(card)}
-                          >
-                            {`Save metadata for ${card.title}`}
-                          </button>
-                          <button
-                            class="ghost-button"
-                            type="button"
-                            disabled={removingUrl === card.url}
-                            on:click={() => cancelEditingMetadata(card)}
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </div>
-                    {:else}
-                      <button
-                        class="ghost-button"
-                        type="button"
-                        aria-label={`Edit metadata for ${card.title}`}
-                        on:click={() => startEditingMetadata(card)}
-                      >
-                        Edit metadata
-                      </button>
-                    {/if}
-                  </div>
-                </div>
-              </div>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    {/if}
-  </section>
+    </section>
+  {/each}
 
   {#if !loading && !error}
     <section

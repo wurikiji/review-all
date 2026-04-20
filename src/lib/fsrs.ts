@@ -51,12 +51,12 @@ export function applyFsrsReview(
   const stability =
     reviewKind === 'first'
       ? INITIAL_STABILITY_BY_GRADE[grade]
-      : nextStability(reviewState.stability, grade, reviewKind);
+      : nextStability(reviewState.stability, grade);
   const difficulty =
     reviewKind === 'first'
       ? initialDifficulty(grade)
       : nextDifficulty(reviewState.difficulty, grade);
-  const dueAt = nextDueAt(reviewedAt, stability, grade, reviewKind);
+  const dueAt = nextDueAt(reviewedAt, stability, grade);
   const reviewedAtIso = reviewedAt.toISOString();
   const dueAtIso = dueAt.toISOString();
 
@@ -88,16 +88,13 @@ export function applyFsrsReview(
 
 function getReviewKind(
   lastReviewedAt: string | null,
-  reviewedAt: Date,
+  _reviewedAt: Date,
 ): ReviewKind {
   if (!lastReviewedAt) {
     return 'first';
   }
 
-  const previous = new Date(lastReviewedAt);
-  const elapsedMs = reviewedAt.getTime() - previous.getTime();
-
-  return elapsedMs < 24 * 60 * 60 * 1000 ? 'same-day' : 'inter-day';
+  return 'inter-day';
 }
 
 function requireReviewState(card: ReviewCard): {
@@ -127,38 +124,14 @@ function nextDifficulty(currentDifficulty: number, grade: FsrsGrade): number {
   return DEFAULT_PARAMETERS[7] * easyBase + (1 - DEFAULT_PARAMETERS[7]) * damped;
 }
 
-function nextStability(
-  currentStability: number,
-  grade: FsrsGrade,
-  reviewKind: ReviewKind,
-): number {
-  if (reviewKind === 'same-day') {
-    return (
-      currentStability *
-      Math.exp(DEFAULT_PARAMETERS[17] * (GRADE_VALUE[grade] - 3 + DEFAULT_PARAMETERS[18])) *
-      Math.pow(currentStability, -DEFAULT_PARAMETERS[19])
-    );
-  }
-
+function nextStability(currentStability: number, grade: FsrsGrade): number {
   const multiplier =
     grade === 'Again' ? 0.6 : grade === 'Hard' ? 1.2 : grade === 'Good' ? 2 : 3;
 
   return Math.max(0.1, currentStability * multiplier);
 }
 
-function nextDueAt(
-  reviewedAt: Date,
-  stability: number,
-  grade: FsrsGrade,
-  reviewKind: ReviewKind,
-): Date {
-  if (reviewKind === 'same-day') {
-    const hours =
-      grade === 'Again' ? 1 : grade === 'Hard' ? 6 : grade === 'Good' ? 12 : 24;
-
-    return new Date(reviewedAt.getTime() + hours * 60 * 60 * 1000);
-  }
-
+function nextDueAt(reviewedAt: Date, stability: number, grade: FsrsGrade): Date {
   const days = grade === 'Again' ? 1 : Math.max(1, Math.round(stability));
   return new Date(reviewedAt.getTime() + days * 24 * 60 * 60 * 1000);
 }
