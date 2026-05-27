@@ -1,19 +1,77 @@
-# LC FSRS
+# Review All
 
-Chrome extension for reviewing coding-test problem pages with FSRS v6 scheduling.
+Review All is a Chrome extension for saving coding-test problem pages and reviewing them with FSRS-style spaced repetition. The popup grades the current page, and the review page groups saved problems by due date.
 
-## Interface
+## Features
 
-- Popup uses a clinical dashboard layout with a current-page summary and grade actions.
-- Review page is navigation-only, organized into Due, Upcoming, and Recent History cards.
+- Grade the active problem page as `Hell`, `Hard`, `Good`, or `Easy`.
+- Store short notes and tags per problem.
+- Review saved problems in Overdue, Due This Week, Later, and Recent History sections.
+- Normalize LeetCode problem URLs so submissions and description pages point to the same review card.
+
+## Requirements
+
+- Node.js 20 or newer
+- npm
+- Chrome or a Chromium-based browser
+
+## Installation
+
+Install dependencies:
+
+```sh
+npm install
+```
+
+Build the extension:
+
+```sh
+npm run build
+```
+
+Load it in Chrome:
+
+1. Open `chrome://extensions`.
+2. Enable Developer mode.
+3. Click Load unpacked.
+4. Select the generated `build` directory from this project.
+
+## Usage
+
+1. Open a coding-test problem page.
+2. Click the Review All extension icon.
+3. Choose a grade:
+   - `Hell`: failed recall or needs a full reset
+   - `Hard`: solved with difficulty
+   - `Good`: recalled normally
+   - `Easy`: recalled quickly
+4. Optionally add a note or tags from the popup.
+5. Open the review list from the popup to revisit due problems.
 
 ## Development
 
-- Install dependencies: `npm install`
-- Run tests: `npm test`
-- Build the extension: `npm run build`
+Run the extension build in watch mode:
 
-## Assets
+```sh
+npm run dev
+```
 
-- Extension icon source: `assets/icon/icon.svg`
-- Extension icon exports: `assets/icon/icon-16.png`, `assets/icon/icon-32.png`, `assets/icon/icon-48.png`, `assets/icon/icon-128.png`
+Run tests:
+
+```sh
+npm test
+```
+
+Create a production build:
+
+```sh
+npm run build
+```
+
+## Project Structure
+
+- `src/routes/popup`: extension popup UI
+- `src/routes/review`: review queue page
+- `src/lib`: FSRS scheduling, storage, URL, and metadata logic
+- `static/manifest.json`: Chrome extension manifest
+- `assets/icon`: source and exported extension icons
